@@ -18,6 +18,15 @@ final class DebridStore {
     /// Services with a stored key, in the order they are tried.
     private(set) var linked: [DebridService] = []
 
+    /// A key that stopped working while something was opened, as a sentence for the person. Said once per service.
+    private var notice: String?
+    @ObservationIgnored private var told: Set<DebridService> = []
+
+    func takeNotice() -> String? {
+        defer { notice = nil }
+        return notice
+    }
+
     private static let cacheFile = "debrid-accounts.json"
 
     private init() {
@@ -49,6 +58,7 @@ final class DebridStore {
             Keychain.set(key, for: Self.keychainName(service))
             accounts[service] = account
             status[service] = .ok
+            told.remove(service)
             if !linked.contains(service) { linked = DebridService.allCases.filter { $0 == service || linked.contains($0) } }
             persist()
         } catch {
@@ -108,6 +118,7 @@ final class DebridStore {
             return fa != fb ? fa : (linked.firstIndex(of: a) ?? 0) < (linked.firstIndex(of: b) ?? 0)
         }
         var last: Error = DebridError.notCached
+        var trouble: String?
         for service in order {
             guard let key = Self.storedKey(service) else { continue }
             do {
@@ -116,8 +127,17 @@ final class DebridStore {
                 throw CancellationError()
             } catch {
                 last = error
+                // Not the torrent's fault: the next service is asked, but the person should hear about it.
+                guard let problem = error as? DebridError, problem == .unauthorized || problem == .notPremium || problem == .rateLimited else { continue }
+                let line = "\(service.name): \(problem.localizedDescription)"
+                trouble = trouble ?? line
+                if problem != .rateLimited {
+                    status[service] = .failed(problem.localizedDescription)
+                    if told.insert(service).inserted { notice = line }
+                }
             }
         }
+        if let trouble { throw DebridError.provider(trouble) }
         throw last
     }
 }

@@ -289,25 +289,25 @@ struct CloudFile: Equatable, Sendable {
     var times: [String: Double] { items.mapValues(Self.at) }
 
     /// What can be merged here; the newest when there is more than a device keeps.
-    @MainActor func readable(now: Double) -> [String: LinkItem] {
+    @MainActor func readable(now: Double, max: Int = LinkSync.maxItems) -> [String: LinkItem] {
         var rows = items.filter { holds($0.key) }
-        if rows.count > LinkSync.maxItems {
-            rows = Dictionary(uniqueKeysWithValues: rows.sorted { (Self.weight($0), $0.key) > (Self.weight($1), $1.key) }.prefix(LinkSync.maxItems).map { ($0.key, $0.value) })
+        if rows.count > max {
+            rows = Dictionary(uniqueKeysWithValues: rows.sorted { (Self.weight($0), $0.key) > (Self.weight($1), $1.key) }.prefix(max).map { ($0.key, $0.value) })
         }
-        return LinkSync.items(.object(rows), now: now)
+        return LinkSync.items(.object(rows), now: now, max: max)
     }
 
-    /// What is given up first when there are too many: old removals, then what was watched longest ago.
+    /// What is given up first when there are too many: old removals, then what was watched, read or followed longest ago.
     private static func weight(_ row: (key: String, value: LinkValue)) -> Double {
-        row.value["v"]?.isNull == true ? 0 : row.key.hasPrefix("watch|") ? max(1, at(row.value)) : 1e15
+        row.value["v"]?.isNull == true ? 0 : ["watch|", "f|", "r|"].contains { row.key.hasPrefix($0) } ? max(1, at(row.value)) : 1e15
     }
 
-    @MainActor mutating func take(_ new: [String: LinkItem], now: Double) {
+    @MainActor mutating func take(_ new: [String: LinkItem], now: Double, max: Int = LinkSync.maxItems) {
         for (key, item) in new where holds(key) && item.at > (items[key].map(Self.at) ?? 0) {
             items[key] = .object(["at": .number(item.at), "v": item.v])
         }
         for (key, row) in items where row["v"]?.isNull == true && now - Self.at(row) > Self.removalsKept { items[key] = nil }
-        let over = items.count - LinkSync.maxItems
+        let over = items.count - max
         if over > 0 {
             for (key, _) in items.sorted(by: { (Self.weight($0), $0.key) < (Self.weight($1), $1.key) }).prefix(over) { items[key] = nil }
         }
@@ -796,6 +796,8 @@ protocol CloudHome: AnyObject {
     /// The ages a kids profile can have here.
     var ages: [Int] { get }
     var firstCanBeKid: Bool { get }
+    /// Whether this device asks who's watching when Pier opens.
+    var asksWho: Bool { get set }
     /// A new profile with the settings a new one starts with. Its id, or nil when it can't be made.
     func add(_ profile: CloudProfile) -> String?
     func update(_ profile: CloudProfile)
@@ -810,6 +812,11 @@ protocol CloudHome: AnyObject {
     /// The open profile's keys, sign-ins, PINs, addons and channel lists, for the sealed file. Nil for a kid.
     func openSealed() -> (book: LinkBook, table: LinkTable)?
     func closeSealed(news: Bool)
+    /// The open profile's manga. Nil for a kid, and wherever it isn't shared.
+    func openLibrary() -> (any LibraryShelf)?
+}
+extension CloudHome {
+    func openLibrary() -> (any LibraryShelf)? { nil }
 }
 
 /// Where this device remembers things: the token in the Keychain, the rest in the settings. Neither is in a backup.
@@ -893,6 +900,8 @@ final class CloudSync {
         /// The first profile was deleted on this device. The others keep it.
         var leftMain = false
         var roster: Data?
+        /// The newest "use on all my devices" this device gave or followed.
+        var asked: Double?
         var syncedAt: Date?
         var wait: Date?
     }
@@ -916,6 +925,7 @@ final class CloudSync {
     @ObservationIgnored private var seal: CloudSeal?
 
     private static let family = "profile|", main = "main", maxProfiles = 20
+    private static let askKey = "device|askWho"
 
     init(_ home: CloudHome, github: CloudGitHub = .standard, keeper: CloudKeeper? = nil) {
         self.home = home
@@ -941,6 +951,24 @@ final class CloudSync {
         state.roster = LinkValue.object(["items": LinkSync.value(roster.items), "marks": .object(roster.marks.mapValues(LinkValue.string)),
                                          "lines": .array(roster.lines.sorted().map(LinkValue.string))]).data
         if let data = try? JSONEncoder().encode(state) { keeper.save(data) }
+    }
+
+    // MARK: Who's watching, on every device
+
+    /// The other devices ask who's watching, or don't, as this one does. Each follows it once;
+    /// a change made on a device afterwards stays there.
+    func askEverywhere() {
+        guard isSignedIn else { return }
+        let at = max(LinkSync.now, max(roster.items[Self.askKey]?.at ?? 0, state.asked ?? 0) + 1)
+        roster.items[Self.askKey] = LinkItem(at: at, v: .bool(home.asksWho))
+        state.asked = at
+        save()
+        sync(asked: true)
+    }
+    private func followAskEverywhere() {
+        guard let told = roster.items[Self.askKey], told.at > state.asked ?? 0 else { return }
+        state.asked = told.at
+        if let asks = told.v.bool, asks != home.asksWho { home.asksWho = asks }
     }
 
     // MARK: Signing in and out
@@ -1153,6 +1181,8 @@ final class CloudSync {
 
     /// A choice was changed here.
     func changed() { if !isReading { plan(after: 20) } }
+    /// Something that can wait a little: a page read is a change too, and the whole library goes along with it.
+    func changedLibrary() { if !isReading { plan(after: 180) } }
     /// What a round finds itself goes along with it.
     @ObservationIgnored private var isReading = false
     private func openChoices() -> (book: LinkBook, table: LinkTable, allowed: (String) -> Bool)? {
@@ -1314,6 +1344,7 @@ final class CloudSync {
         var changes: [String: String] = [:]
         let now = LinkSync.now
         mergeProfiles(people.readable(now: now), now: now)
+        followAskEverywhere()
         var newPeople = people
         newPeople.take(roster.items, now: now)
         if newPeople != people || gist == nil { changes[CloudFile.rosterName] = newPeople.text }
@@ -1325,6 +1356,8 @@ final class CloudSync {
         if !owes, let shared = state.map[person], Self.isSharedID(shared), home.profiles.first(where: { $0.id == person })?.age == nil {
             let name = CloudFile.profileName(shared), artName = CloudFile.artName(shared)
             let mine = try await github.file(name, in: gist), art = try await github.file(artName, in: gist)
+            var library: [LibraryTitle.List: CloudFile] = [:]
+            for list in LibraryTitle.List.allCases { library[list] = try await github.file(CloudLibrary.name(list, shared), in: gist) }
             try check()
             if home.activeID != person || home.isSettling {
                 again = true
@@ -1345,6 +1378,13 @@ final class CloudSync {
                 home.closeChoices(news: choices.book.items != before)
                 if newMine != mine { changes[name] = newMine.text }
                 if newArt != art { changes[artName] = newArt.text }
+                if let shelf = home.openLibrary() {
+                    let held = library
+                    isReading = true
+                    CloudLibrary.merge(shelf, &library, now: now)
+                    isReading = false
+                    for (list, file) in library where file != held[list] { changes[CloudLibrary.name(list, shared)] = file.text }
+                }
             }
         }
 

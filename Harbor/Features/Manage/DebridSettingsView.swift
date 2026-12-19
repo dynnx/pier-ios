@@ -53,7 +53,7 @@ struct DebridSettingsView: View {
                 DebridServiceSection(service: service)
             }
             Section {
-                StatusLine(kind: .info, text: "Keys are stored in this device's Keychain and are only ever sent to the service they belong to. Torrents play when your service already has them cached. If one isn't, some services keep it in your account and start downloading it.")
+                StatusLine(kind: .info, text: "Keys are stored in this device's Keychain and are only ever sent to the service they belong to. Torrents play when your service already has them cached. If one isn't, some services keep it in your account and start downloading it, and Pier can play it on this device instead.")
             }
             .listRowBackground(Color.clear)
         }
@@ -158,6 +158,7 @@ private struct DebridServiceSection: View {
                     .disabled(key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
+        .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
         if let failure { StatusLine(kind: .failure, text: failure) }
         Button {
             openURL(service.keyPage)

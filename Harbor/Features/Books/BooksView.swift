@@ -386,7 +386,7 @@ struct BooksView: View {
         .confirmationDialog("Remove \(removing?.book.title ?? "this book")?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
                             titleVisibility: .visible, presenting: removing) { b in
             Button("Remove", role: .destructive) { Haptics.tap(); withAnimation(.harbor()) { store.remove(b.id) } }
-        } message: { _ in Text("The download and your place in the book are removed from this iPhone.") }
+        } message: { _ in Text("The download and your place in the book are removed from this \(CastHere.name).") }
     }
 
     @ViewBuilder private func front(_ sources: [BookSource]) -> some View {

@@ -15,7 +15,7 @@ struct CustomThemesSection: View {
         @Bindable var store = store
         Section {
             if store.customThemes.isEmpty {
-                Text("None yet. Make one here, or add a theme file exported from Pier on a Mac or Harbor on a PC.")
+                Text("None yet. Make one here, or add a theme file exported from Pier on a computer.")
                     .font(Studio.on ? .studio(Studio.labelSize) : .subheadline).foregroundStyle(Color.inkMuted)
             } else {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 10)], alignment: .leading, spacing: 10) {

@@ -79,7 +79,7 @@ struct YearInReviewView: View {
                 .harborRows()
             }
             Section { EmptyView() } footer: {
-                Text("Worked out only from what this phone has saved; nothing leaves it. Hours are an estimate because Pier keeps where you stopped, not how long you watched.")
+                Text("Worked out only from what this \(CastHere.name) has saved; nothing leaves it. Hours are an estimate because Pier keeps where you stopped, not how long you watched.")
             }
         }
         .formStyle(.grouped)

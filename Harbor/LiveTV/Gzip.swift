@@ -16,14 +16,17 @@ enum Gzip {
         return isGzipped(head)
     }
 
-    /// Inflates in memory. For small payloads and tests.
-    static func inflate(_ data: Data) throws -> Data {
+    /// Inflates in memory, up to `limit`.
+    static func inflate(_ data: Data, limit: Int = .max) throws -> Data {
         var out = Data()
         try run(feed: { offset, max in
             guard offset < data.count else { return nil }
             let end = min(offset + max, data.count)
             return data.subdata(in: (data.startIndex + offset)..<(data.startIndex + end))
-        }, sink: { out.append($0) })
+        }, sink: {
+            guard $0.count <= limit - out.count else { throw InflateError(code: Z_BUF_ERROR) }
+            out.append($0)
+        })
         return out
     }
 

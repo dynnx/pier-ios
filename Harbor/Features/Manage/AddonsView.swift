@@ -42,6 +42,7 @@ struct AddonsView: View {
     @State private var orderNext = false
     @State private var showCommunity = false
     @State private var showExtensions = false
+    @State private var installer = CommunityInstaller()
 
     private var store: AddonStore { AddonStore.shared }
     private var settings: AppSettings { AppSettings.shared }
@@ -60,6 +61,10 @@ struct AddonsView: View {
             .task(id: segment) {
                 if segment == .discover { await directory.load() }
             }
+            .task(id: query.isEmpty) {
+                if !query.isEmpty, !OfflineMode.shared.isOn { await CommunityLists.shared.load() }
+            }
+            .communityInstalls(installer)
             .onChange(of: segment) { _, _ in
                 withAnimation(.harbor()) { editMode = orderNext ? .active : .inactive }
                 orderNext = false
@@ -89,6 +94,7 @@ struct AddonsView: View {
                 addByURLRow
                 communityRow
                 extensionsRow
+                worksWithRow
             }
             .listSectionSpacing(14)
 
@@ -247,12 +253,17 @@ struct AddonsView: View {
     private var studioPlaces: some View {
         Section {
             NavigationLink { CommunityAddonsView() } label: {
-                SettingsLinkLabel(title: "Community addons", detail: "Top, trending and new from stremio-addons.net", symbol: "square.grid.2x2")
+                SettingsLinkLabel(title: "Community addons", detail: "For films, anime, manga, comics, books and video sites", symbol: "square.grid.2x2")
             }
             .moveDisabled(true)
             NavigationLink { MangaExtensionsView() } label: {
-                SettingsLinkLabel(title: "Extensions from other apps", detail: "Streams, manga, novels and video sites, added by link",
+                SettingsLinkLabel(title: "Extensions from other apps", detail: "The ones you added, and adding one by link",
                                   symbol: "puzzlepiece.extension")
+            }
+            .moveDisabled(true)
+            NavigationLink { WorksWithView() } label: {
+                SettingsLinkLabel(title: "What works with Pier", detail: "Every app whose addons or library you can use here",
+                                  symbol: "info.circle")
             }
             .moveDisabled(true)
         }
@@ -316,7 +327,7 @@ struct AddonsView: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Browse community addons").font(.headline).foregroundStyle(Color.ink)
-                    Text("Top, trending and new from stremio-addons.net")
+                    Text("For films, anime, manga, comics, books and video sites")
                         .font(.footnote).foregroundStyle(Color.inkMuted)
                 }
             }
@@ -324,6 +335,13 @@ struct AddonsView: View {
         }
         .harborRows()
         .moveDisabled(true)
+    }
+
+    private var worksWithRow: some View {
+        NavigationLink("What works with Pier") { WorksWithView() }
+            .font(.headline).foregroundStyle(Color.ink)
+            .harborRows()
+            .moveDisabled(true)
     }
 
     private var extensionsRow: some View {
@@ -339,7 +357,7 @@ struct AddonsView: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Extensions from other apps").font(.headline).foregroundStyle(Color.ink)
-                    Text("Streams, manga, novels and video sites, added by link")
+                    Text("The ones you added, and adding one by link")
                         .font(.footnote).foregroundStyle(Color.inkMuted)
                 }
             }
@@ -395,8 +413,30 @@ struct AddonsView: View {
         }
     }
 
+    /// The same search in the public lists for the other apps.
+    private var otherMatches: [CommunityAddon] {
+        guard category == .all, !query.trimmingCharacters(in: .whitespaces).isEmpty else { return [] }
+        return CommunityLists.shared.search(query, kind: nil, language: CommunityLists.mine, adult: ParentalStore.shared.allowsAdult)
+            .filter { !$0.kinds.allSatisfy(\.isBlocked) }
+    }
+
+    @ViewBuilder
+    private func otherSection(_ others: [CommunityAddon]) -> some View {
+        if !others.isEmpty {
+            Section {
+                ForEach(others.prefix(8)) { CommunityListRow(addon: $0, installer: installer) }
+                if others.count > 8 { NavigationLink("See all \(others.count)") { CommunityAddonsView(search: query) }.harborRows() }
+            } header: {
+                SettingsHeader("Made for other apps")
+            } footer: {
+                Text("Made by other people, not by Pier.")
+            }
+        }
+    }
+
     @ViewBuilder
     private var discoverSections: some View {
+        let others = otherMatches
         Section {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(Color.inkSubtle).accessibilityHidden(true)
@@ -443,7 +483,8 @@ struct AddonsView: View {
             }
         case .loaded:
             let entries = visibleEntries
-            if entries.isEmpty {
+            if entries.isEmpty, !others.isEmpty {
+            } else if entries.isEmpty {
                 Section {
                     EmptyStateView(symbol: "magnifyingglass", title: "No addons match",
                                    message: query.isEmpty ? "Nothing in this category yet. Try another filter."
@@ -474,6 +515,7 @@ struct AddonsView: View {
                 }
             }
         }
+        otherSection(others)
     }
 
     private func install(_ entry: AddonStore.DirectoryEntry) {

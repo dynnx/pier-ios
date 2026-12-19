@@ -60,7 +60,24 @@ private struct StudioBarTitle: ViewModifier {
     }
 }
 
+/// For a page whose name stays in the bar: a soft fade under the bar once the page has moved, instead of the system's hard band.
+private struct StudioSoftBar: ViewModifier {
+    @State private var isPast = false
+
+    func body(content: Content) -> some View {
+        if Studio.on {
+            content
+                .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 8 } action: { _, past in
+                    withAnimation(.studioBase) { isPast = past }
+                }
+                .scrollEdgeEffectStyle(.soft, for: .top)
+                .scrollEdgeEffectHidden(!isPast, for: .top)
+        } else { content }
+    }
+}
+
 extension View {
+    func studioSoftBar() -> some View { modifier(StudioSoftBar()) }
     func studioBarTitle(_ title: String, after: CGFloat = 40) -> some View { modifier(StudioBarTitle(title: title, after: after)) }
 }
 

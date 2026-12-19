@@ -1,0 +1,719 @@
+Rust crates in PierTorrent, from cargo metadata.
+
+adler2 2.0.1
+    0BSD OR MIT OR Apache-2.0
+    https://github.com/oyvindln/adler2
+aho-corasick 1.1.4
+    Unlicense OR MIT
+    https://github.com/BurntSushi/aho-corasick
+allocator-api2 0.2.21
+    MIT OR Apache-2.0
+    https://github.com/zakarumych/allocator-api2
+anyhow 1.0.102
+    MIT OR Apache-2.0
+    https://github.com/dtolnay/anyhow
+arc-swap 1.9.1
+    MIT OR Apache-2.0
+    https://github.com/vorner/arc-swap
+assert_cfg 0.1.0
+    Zlib
+    https://github.com/rodrimati1992/assert_cfg/
+async-compression 0.4.42
+    MIT OR Apache-2.0
+    https://github.com/Nullus157/async-compression
+async-stream 0.3.6
+    MIT
+    https://github.com/tokio-rs/async-stream
+async-stream-impl 0.3.6
+    MIT
+    https://github.com/tokio-rs/async-stream
+async-trait 0.1.89
+    MIT OR Apache-2.0
+    https://github.com/dtolnay/async-trait
+atomic-waker 1.1.2
+    Apache-2.0 OR MIT
+    https://github.com/smol-rs/atomic-waker
+axum 0.8.9
+    MIT
+    https://github.com/tokio-rs/axum
+axum-core 0.5.6
+    MIT
+    https://github.com/tokio-rs/axum
+backoff 0.4.0
+    MIT/Apache-2.0
+    https://github.com/ihrwein/backoff
+base64 0.22.1
+    MIT OR Apache-2.0
+    https://github.com/marshallpierce/rust-base64
+bincode 1.3.3
+    MIT
+    https://github.com/servo/bincode
+bincode 2.0.1
+    MIT
+    https://github.com/bincode-org/bincode
+bincode_derive 2.0.1
+    MIT
+    https://github.com/bincode-org/bincode
+bitflags 2.11.1
+    MIT OR Apache-2.0
+    https://github.com/bitflags/bitflags
+bitvec 1.0.1
+    MIT
+    https://github.com/bitvecto-rs/bitvec
+bstr 1.12.1
+    MIT OR Apache-2.0
+    https://github.com/BurntSushi/bstr
+byteorder 1.5.0
+    Unlicense OR MIT
+    https://github.com/BurntSushi/byteorder
+bytes 1.11.1
+    MIT
+    https://github.com/tokio-rs/bytes
+cfg-if 1.0.4
+    MIT OR Apache-2.0
+    https://github.com/rust-lang/cfg-if
+chrono 0.4.44
+    MIT OR Apache-2.0
+    https://github.com/chronotope/chrono
+compression-codecs 0.4.38
+    MIT OR Apache-2.0
+    https://github.com/Nullus157/async-compression
+compression-core 0.4.32
+    MIT OR Apache-2.0
+    https://github.com/Nullus157/async-compression
+const_panic 0.2.15
+    Zlib
+    https://github.com/rodrimati1992/const_panic/
+core-foundation-sys 0.8.7
+    MIT OR Apache-2.0
+    https://github.com/servo/core-foundation-rs
+crc32fast 1.5.0
+    MIT OR Apache-2.0
+    https://github.com/srijs/rust-crc32fast
+crossbeam-utils 0.8.21
+    MIT OR Apache-2.0
+    https://github.com/crossbeam-rs/crossbeam
+darling 0.23.0
+    MIT
+    https://github.com/TedDriggs/darling
+darling_core 0.23.0
+    MIT
+    https://github.com/TedDriggs/darling
+darling_macro 0.23.0
+    MIT
+    https://github.com/TedDriggs/darling
+dashmap 6.2.1
+    MIT
+    https://github.com/xacrimon/dashmap
+data-encoding 2.11.0
+    MIT
+    https://github.com/ia0/data-encoding
+deranged 0.5.8
+    MIT OR Apache-2.0
+    https://github.com/jhpratt/deranged
+directories 6.0.0
+    MIT OR Apache-2.0
+    https://github.com/soc/directories-rs
+dirs-sys 0.5.0
+    MIT OR Apache-2.0
+    https://github.com/dirs-dev/dirs-sys-rs
+displaydoc 0.2.5
+    MIT OR Apache-2.0
+    https://github.com/yaahc/displaydoc
+dyn-clone 1.0.20
+    MIT OR Apache-2.0
+    https://github.com/dtolnay/dyn-clone
+either 1.15.0
+    MIT OR Apache-2.0
+    https://github.com/rayon-rs/either
+equivalent 1.0.2
+    Apache-2.0 OR MIT
+    https://github.com/indexmap-rs/equivalent
+flate2 1.1.9
+    MIT OR Apache-2.0
+    https://github.com/rust-lang/flate2-rs
+foldhash 0.2.0
+    Zlib
+    https://github.com/orlp/foldhash
+form_urlencoded 1.2.2
+    MIT OR Apache-2.0
+    https://github.com/servo/rust-url
+funty 2.0.0
+    MIT
+    https://github.com/myrrlyn/funty
+futures 0.3.32
+    MIT OR Apache-2.0
+    https://github.com/rust-lang/futures-rs
+futures-channel 0.3.32
+    MIT OR Apache-2.0
+    https://github.com/rust-lang/futures-rs
+futures-core 0.3.32
+    MIT OR Apache-2.0
+    https://github.com/rust-lang/futures-rs
+futures-executor 0.3.32
+    MIT OR Apache-2.0
+    https://github.com/rust-lang/futures-rs
+futures-io 0.3.32
+    MIT OR Apache-2.0
+    https://github.com/rust-lang/futures-rs
+futures-macro 0.3.32
+    MIT OR Apache-2.0
+    https://github.com/rust-lang/futures-rs
+futures-sink 0.3.32
+    MIT OR Apache-2.0
+    https://github.com/rust-lang/futures-rs
+futures-task 0.3.32
+    MIT OR Apache-2.0
+    https://github.com/rust-lang/futures-rs
+futures-timer 3.0.4
+    MIT/Apache-2.0
+    https://github.com/async-rs/futures-timer
+futures-util 0.3.32
+    MIT OR Apache-2.0
+    https://github.com/rust-lang/futures-rs
+generic-array 0.12.4
+    MIT
+    https://github.com/fizyk20/generic-array.git
+getrandom 0.2.17
+    MIT OR Apache-2.0
+    https://github.com/rust-random/getrandom
+getrandom 0.3.4
+    MIT OR Apache-2.0
+    https://github.com/rust-random/getrandom
+getrandom 0.4.2
+    MIT OR Apache-2.0
+    https://github.com/rust-random/getrandom
+governor 0.10.4
+    MIT
+    https://github.com/boinkor-net/governor.git
+hashbrown 0.12.3
+    MIT OR Apache-2.0
+    https://github.com/rust-lang/hashbrown
+hashbrown 0.14.5
+    MIT OR Apache-2.0
+    https://github.com/rust-lang/hashbrown
+hashbrown 0.16.1
+    MIT OR Apache-2.0
+    https://github.com/rust-lang/hashbrown
+hashbrown 0.17.0
+    MIT OR Apache-2.0
+    https://github.com/rust-lang/hashbrown
+hex 0.4.3
+    MIT OR Apache-2.0
+    https://github.com/KokaKiwi/rust-hex
+http 1.4.0
+    MIT OR Apache-2.0
+    https://github.com/hyperium/http
+http-body 1.0.1
+    MIT
+    https://github.com/hyperium/http-body
+http-body-util 0.1.3
+    MIT
+    https://github.com/hyperium/http-body
+httparse 1.10.1
+    MIT OR Apache-2.0
+    https://github.com/seanmonstar/httparse
+httpdate 1.0.3
+    MIT OR Apache-2.0
+    https://github.com/pyfisch/httpdate
+hyper 1.9.0
+    MIT
+    https://github.com/hyperium/hyper
+hyper-rustls 0.27.9
+    Apache-2.0 OR ISC OR MIT
+    https://github.com/rustls/hyper-rustls
+hyper-util 0.1.20
+    MIT
+    https://github.com/hyperium/hyper-util
+iana-time-zone 0.1.65
+    MIT OR Apache-2.0
+    https://github.com/strawlab/iana-time-zone
+icu_collections 2.2.0
+    Unicode-3.0
+    https://github.com/unicode-org/icu4x
+icu_locale_core 2.2.0
+    Unicode-3.0
+    https://github.com/unicode-org/icu4x
+icu_normalizer 2.2.0
+    Unicode-3.0
+    https://github.com/unicode-org/icu4x
+icu_normalizer_data 2.2.0
+    Unicode-3.0
+    https://github.com/unicode-org/icu4x
+icu_properties 2.2.0
+    Unicode-3.0
+    https://github.com/unicode-org/icu4x
+icu_properties_data 2.2.0
+    Unicode-3.0
+    https://github.com/unicode-org/icu4x
+icu_provider 2.2.0
+    Unicode-3.0
+    https://github.com/unicode-org/icu4x
+ident_case 1.0.1
+    MIT/Apache-2.0
+    https://github.com/TedDriggs/ident_case
+idna 1.1.0
+    MIT OR Apache-2.0
+    https://github.com/servo/rust-url/
+idna_adapter 1.2.2
+    Apache-2.0 OR MIT
+    https://github.com/hsivonen/idna_adapter
+indexmap 1.9.3
+    Apache-2.0 OR MIT
+    https://github.com/bluss/indexmap
+indexmap 2.14.0
+    Apache-2.0 OR MIT
+    https://github.com/indexmap-rs/indexmap
+instant 0.1.13
+    BSD-3-Clause
+    https://github.com/sebcrozet/instant
+intervaltree 0.2.7
+    MIT
+    https://github.com/main--/rust-intervaltree
+ipnet 2.12.0
+    MIT OR Apache-2.0
+    https://github.com/krisprice/ipnet
+iri-string 0.7.12
+    MIT OR Apache-2.0
+    https://github.com/lo48576/iri-string
+itertools 0.14.0
+    MIT OR Apache-2.0
+    https://github.com/rust-itertools/itertools
+itoa 1.0.18
+    MIT OR Apache-2.0
+    https://github.com/dtolnay/itoa
+leaky-bucket 1.1.2
+    MIT OR Apache-2.0
+    https://github.com/udoprog/leaky-bucket
+libc 0.2.186
+    MIT OR Apache-2.0
+    https://github.com/rust-lang/libc
+librqbit 8.1.1
+    Apache-2.0
+    https://github.com/ikatson/rqbit
+librqbit-bencode 3.1.0
+    Apache-2.0
+    https://github.com/ikatson/rqbit
+librqbit-buffers 4.2.0
+    Apache-2.0
+    
+librqbit-clone-to-owned 3.0.1
+    Apache-2.0
+    
+librqbit-core 5.0.0
+    Apache-2.0
+    https://github.com/ikatson/rqbit
+librqbit-dht 5.3.1
+    Apache-2.0
+    https://github.com/ikatson/rqbit
+librqbit-peer-protocol 4.3.0
+    Apache-2.0
+    https://github.com/ikatson/rqbit
+librqbit-sha1-wrapper 4.1.0
+    Apache-2.0
+    https://github.com/ikatson/rqbit
+librqbit-tracker-comms 3.0.0
+    Apache-2.0
+    https://github.com/ikatson/rqbit
+librqbit-upnp 1.0.0
+    Apache-2.0
+    https://github.com/ikatson/rqbit
+litemap 0.8.2
+    Unicode-3.0
+    https://github.com/unicode-org/icu4x
+lock_api 0.4.14
+    MIT OR Apache-2.0
+    https://github.com/Amanieu/parking_lot
+log 0.4.29
+    MIT OR Apache-2.0
+    https://github.com/rust-lang/log
+lru-slab 0.1.2
+    MIT OR Apache-2.0 OR Zlib
+    https://github.com/Ralith/lru-slab
+matchit 0.8.4
+    MIT AND BSD-3-Clause
+    https://github.com/ibraheemdev/matchit
+memchr 2.8.0
+    Unlicense OR MIT
+    https://github.com/BurntSushi/memchr
+memmap2 0.9.10
+    MIT OR Apache-2.0
+    https://github.com/RazrFalcon/memmap2-rs
+mime 0.3.17
+    MIT OR Apache-2.0
+    https://github.com/hyperium/mime
+mime_guess 2.0.5
+    MIT
+    https://github.com/abonander/mime_guess
+miniz_oxide 0.8.9
+    MIT OR Zlib OR Apache-2.0
+    https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide
+mio 1.2.0
+    MIT
+    https://github.com/tokio-rs/mio
+network-interface 2.0.5
+    MIT OR Apache-2.0
+    https://github.com/EstebanBorai/network-interface
+nonzero_ext 0.3.0
+    Apache-2.0
+    https://github.com/antifuchs/nonzero_ext
+num 0.2.1
+    MIT/Apache-2.0
+    https://github.com/rust-num/num
+num-complex 0.2.4
+    MIT/Apache-2.0
+    https://github.com/rust-num/num-complex
+num-conv 0.2.1
+    MIT OR Apache-2.0
+    https://github.com/jhpratt/num-conv
+num-integer 0.1.46
+    MIT OR Apache-2.0
+    https://github.com/rust-num/num-integer
+num-iter 0.1.45
+    MIT OR Apache-2.0
+    https://github.com/rust-num/num-iter
+num-rational 0.2.4
+    MIT/Apache-2.0
+    https://github.com/rust-num/num-rational
+num-traits 0.2.19
+    MIT OR Apache-2.0
+    https://github.com/rust-num/num-traits
+once_cell 1.21.4
+    MIT OR Apache-2.0
+    https://github.com/matklad/once_cell
+option-ext 0.2.0
+    MPL-2.0
+    https://github.com/soc/option-ext.git
+parking_lot 0.12.5
+    MIT OR Apache-2.0
+    https://github.com/Amanieu/parking_lot
+parking_lot_core 0.9.12
+    MIT OR Apache-2.0
+    https://github.com/Amanieu/parking_lot
+percent-encoding 2.3.2
+    MIT OR Apache-2.0
+    https://github.com/servo/rust-url/
+pin-project-lite 0.2.17
+    Apache-2.0 OR MIT
+    https://github.com/taiki-e/pin-project-lite
+portable-atomic 1.13.1
+    Apache-2.0 OR MIT
+    https://github.com/taiki-e/portable-atomic
+potential_utf 0.1.5
+    Unicode-3.0
+    https://github.com/unicode-org/icu4x
+powerfmt 0.2.0
+    MIT OR Apache-2.0
+    https://github.com/jhpratt/powerfmt
+ppv-lite86 0.2.21
+    MIT OR Apache-2.0
+    https://github.com/cryptocorrosion/cryptocorrosion
+proc-macro2 1.0.106
+    MIT OR Apache-2.0
+    https://github.com/dtolnay/proc-macro2
+quanta 0.12.6
+    MIT
+    https://github.com/metrics-rs/quanta
+quick-xml 0.37.5
+    MIT
+    https://github.com/tafia/quick-xml
+quinn 0.11.9
+    MIT OR Apache-2.0
+    https://github.com/quinn-rs/quinn
+quinn-proto 0.11.14
+    MIT OR Apache-2.0
+    https://github.com/quinn-rs/quinn
+quinn-udp 0.5.14
+    MIT OR Apache-2.0
+    https://github.com/quinn-rs/quinn
+quote 1.0.45
+    MIT OR Apache-2.0
+    https://github.com/dtolnay/quote
+radium 0.7.0
+    MIT
+    https://github.com/bitvecto-rs/radium
+rand 0.8.6
+    MIT OR Apache-2.0
+    https://github.com/rust-random/rand
+rand 0.9.4
+    MIT OR Apache-2.0
+    https://github.com/rust-random/rand
+rand_chacha 0.3.1
+    MIT OR Apache-2.0
+    https://github.com/rust-random/rand
+rand_chacha 0.9.0
+    MIT OR Apache-2.0
+    https://github.com/rust-random/rand
+rand_core 0.6.4
+    MIT OR Apache-2.0
+    https://github.com/rust-random/rand
+rand_core 0.9.5
+    MIT OR Apache-2.0
+    https://github.com/rust-random/rand
+ref-cast 1.0.25
+    MIT OR Apache-2.0
+    https://github.com/dtolnay/ref-cast
+ref-cast-impl 1.0.25
+    MIT OR Apache-2.0
+    https://github.com/dtolnay/ref-cast
+regex 1.12.3
+    MIT OR Apache-2.0
+    https://github.com/rust-lang/regex
+regex-automata 0.4.14
+    MIT OR Apache-2.0
+    https://github.com/rust-lang/regex
+regex-syntax 0.8.10
+    MIT OR Apache-2.0
+    https://github.com/rust-lang/regex
+reqwest 0.12.28
+    MIT OR Apache-2.0
+    https://github.com/seanmonstar/reqwest
+ring 0.17.14
+    Apache-2.0 AND ISC
+    https://github.com/briansmith/ring
+rlimit 0.10.2
+    MIT
+    https://github.com/Nugine/rlimit/
+rustc-hash 2.1.2
+    Apache-2.0 OR MIT
+    https://github.com/rust-lang/rustc-hash
+rustls 0.23.40
+    Apache-2.0 OR ISC OR MIT
+    https://github.com/rustls/rustls
+rustls-pki-types 1.14.1
+    MIT OR Apache-2.0
+    https://github.com/rustls/pki-types
+rustls-webpki 0.103.13
+    ISC
+    https://github.com/rustls/webpki
+rustversion 1.0.22
+    MIT OR Apache-2.0
+    https://github.com/dtolnay/rustversion
+ryu 1.0.23
+    Apache-2.0 OR BSL-1.0
+    https://github.com/dtolnay/ryu
+same-file 1.0.6
+    Unlicense/MIT
+    https://github.com/BurntSushi/same-file
+schemars 0.9.0
+    MIT
+    https://github.com/GREsau/schemars
+schemars 1.2.1
+    MIT
+    https://github.com/GREsau/schemars
+scopeguard 1.2.0
+    MIT OR Apache-2.0
+    https://github.com/bluss/scopeguard
+serde 1.0.228
+    MIT OR Apache-2.0
+    https://github.com/serde-rs/serde
+serde_core 1.0.228
+    MIT OR Apache-2.0
+    https://github.com/serde-rs/serde
+serde_derive 1.0.228
+    MIT OR Apache-2.0
+    https://github.com/serde-rs/serde
+serde_json 1.0.149
+    MIT OR Apache-2.0
+    https://github.com/serde-rs/json
+serde_urlencoded 0.7.1
+    MIT/Apache-2.0
+    https://github.com/nox/serde_urlencoded
+serde_with 3.18.0
+    MIT OR Apache-2.0
+    https://github.com/jonasbb/serde_with/
+serde_with_macros 3.18.0
+    MIT OR Apache-2.0
+    https://github.com/jonasbb/serde_with/
+simd-adler32 0.3.9
+    MIT
+    https://github.com/mcountryman/simd-adler32
+size_format 1.0.2
+    MIT OR Apache-2.0
+    https://github.com/aticu/size_format
+slab 0.4.12
+    MIT
+    https://github.com/tokio-rs/slab
+smallvec 1.15.1
+    MIT OR Apache-2.0
+    https://github.com/servo/rust-smallvec
+socket2 0.6.3
+    MIT OR Apache-2.0
+    https://github.com/rust-lang/socket2
+spinning_top 0.3.0
+    MIT/Apache-2.0
+    https://github.com/rust-osdev/spinning_top
+stable_deref_trait 1.2.1
+    MIT OR Apache-2.0
+    https://github.com/storyyeller/stable_deref_trait
+strsim 0.11.1
+    MIT
+    https://github.com/rapidfuzz/strsim-rs
+subtle 2.6.1
+    BSD-3-Clause
+    https://github.com/dalek-cryptography/subtle
+syn 2.0.117
+    MIT OR Apache-2.0
+    https://github.com/dtolnay/syn
+sync_wrapper 1.0.2
+    Apache-2.0
+    https://github.com/Actyx/sync_wrapper
+synstructure 0.13.2
+    MIT
+    https://github.com/mystor/synstructure
+tap 1.0.1
+    MIT
+    https://github.com/myrrlyn/tap
+thiserror 1.0.69
+    MIT OR Apache-2.0
+    https://github.com/dtolnay/thiserror
+thiserror 2.0.18
+    MIT OR Apache-2.0
+    https://github.com/dtolnay/thiserror
+thiserror-impl 1.0.69
+    MIT OR Apache-2.0
+    https://github.com/dtolnay/thiserror
+thiserror-impl 2.0.18
+    MIT OR Apache-2.0
+    https://github.com/dtolnay/thiserror
+time 0.3.47
+    MIT OR Apache-2.0
+    https://github.com/time-rs/time
+time-core 0.1.8
+    MIT OR Apache-2.0
+    https://github.com/time-rs/time
+time-macros 0.2.27
+    MIT OR Apache-2.0
+    https://github.com/time-rs/time
+tinystr 0.8.3
+    Unicode-3.0
+    https://github.com/unicode-org/icu4x
+tinyvec 1.11.0
+    Zlib OR Apache-2.0 OR MIT
+    https://github.com/Lokathor/tinyvec
+tinyvec_macros 0.1.1
+    MIT OR Apache-2.0 OR Zlib
+    https://github.com/Soveu/tinyvec_macros
+tokio 1.52.1
+    MIT
+    https://github.com/tokio-rs/tokio
+tokio-macros 2.7.0
+    MIT
+    https://github.com/tokio-rs/tokio
+tokio-rustls 0.26.4
+    MIT OR Apache-2.0
+    https://github.com/rustls/tokio-rustls
+tokio-socks 0.5.3
+    MIT
+    https://github.com/sticnarf/tokio-socks
+tokio-stream 0.1.18
+    MIT
+    https://github.com/tokio-rs/tokio
+tokio-util 0.7.18
+    MIT
+    https://github.com/tokio-rs/tokio
+tower 0.5.3
+    MIT
+    https://github.com/tower-rs/tower
+tower-http 0.6.8
+    MIT
+    https://github.com/tower-rs/tower-http
+tower-layer 0.3.3
+    MIT
+    https://github.com/tower-rs/tower
+tower-service 0.3.3
+    MIT
+    https://github.com/tower-rs/tower
+tracing 0.1.44
+    MIT
+    https://github.com/tokio-rs/tracing
+tracing-attributes 0.1.31
+    MIT
+    https://github.com/tokio-rs/tracing
+tracing-core 0.1.36
+    MIT
+    https://github.com/tokio-rs/tracing
+try-lock 0.2.5
+    MIT
+    https://github.com/seanmonstar/try-lock
+typenum 1.20.0
+    MIT OR Apache-2.0
+    https://github.com/paholg/typenum
+typewit 1.15.2
+    Zlib
+    https://github.com/rodrimati1992/typewit/
+unicase 2.9.0
+    MIT OR Apache-2.0
+    https://github.com/seanmonstar/unicase
+unicode-ident 1.0.24
+    (MIT OR Apache-2.0) AND Unicode-3.0
+    https://github.com/dtolnay/unicode-ident
+untrusted 0.9.0
+    ISC
+    https://github.com/briansmith/untrusted
+unty 0.0.4
+    MIT OR Apache-2.0
+    https://github.com/bincode-org/unty
+url 2.5.8
+    MIT OR Apache-2.0
+    https://github.com/servo/rust-url
+urlencoding 2.1.3
+    MIT
+    https://github.com/kornelski/rust_urlencoding
+utf8_iter 1.0.4
+    Apache-2.0 OR MIT
+    https://github.com/hsivonen/utf8_iter
+uuid 1.23.1
+    Apache-2.0 OR MIT
+    https://github.com/uuid-rs/uuid
+virtue 0.0.18
+    MIT
+    https://github.com/bincode-org/virtue
+walkdir 2.5.0
+    Unlicense/MIT
+    https://github.com/BurntSushi/walkdir
+want 0.3.1
+    MIT
+    https://github.com/seanmonstar/want
+web-time 1.1.0
+    MIT OR Apache-2.0
+    https://github.com/daxpedda/web-time
+webpki-roots 1.0.7
+    CDLA-Permissive-2.0
+    https://github.com/rustls/webpki-roots
+writeable 0.6.3
+    Unicode-3.0
+    https://github.com/unicode-org/icu4x
+wyz 0.5.1
+    MIT
+    https://github.com/myrrlyn/wyz
+yoke 0.8.2
+    Unicode-3.0
+    https://github.com/unicode-org/icu4x
+yoke-derive 0.8.2
+    Unicode-3.0
+    https://github.com/unicode-org/icu4x
+zerocopy 0.8.48
+    BSD-2-Clause OR Apache-2.0 OR MIT
+    https://github.com/google/zerocopy
+zerofrom 0.1.7
+    Unicode-3.0
+    https://github.com/unicode-org/icu4x
+zerofrom-derive 0.1.7
+    Unicode-3.0
+    https://github.com/unicode-org/icu4x
+zeroize 1.8.2
+    Apache-2.0 OR MIT
+    https://github.com/RustCrypto/utils
+zerotrie 0.2.4
+    Unicode-3.0
+    https://github.com/unicode-org/icu4x
+zerovec 0.11.6
+    Unicode-3.0
+    https://github.com/unicode-org/icu4x
+zerovec-derive 0.11.3
+    Unicode-3.0
+    https://github.com/unicode-org/icu4x
+zmij 1.0.21
+    MIT
+    https://github.com/dtolnay/zmij

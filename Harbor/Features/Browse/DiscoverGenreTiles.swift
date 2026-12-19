@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// "Browse by genre": a compact two-row grid of gradient tiles that open Cinemeta's catalog for that genre.
+/// "Browse by genre": one row of pictures (two rows of gradient tiles in the classic look) that open Cinemeta's catalog for that genre.
 struct DiscoverGenreTiles: View {
     /// The type selected in Discover. Falls back to movies when Cinemeta has no catalog for it.
     let type: String
@@ -14,32 +14,53 @@ struct DiscoverGenreTiles: View {
         return CatalogRef(addon: cinemeta, catalog: def)
     }
 
-    private var tileHeight: CGFloat { Studio.on ? 78 : 64 }
-    private var rows: [GridItem] { [GridItem(.fixed(tileHeight), spacing: 10), GridItem(.fixed(tileHeight), spacing: 10)] }
+    private let rows = Array(repeating: GridItem(.fixed(64), spacing: 10), count: 2)
 
     var body: some View {
         if let ref {
-            VStack(alignment: .leading, spacing: 6) {
+            // The header can be tapped over 44 points, more than its words need.
+            VStack(alignment: .leading, spacing: Studio.on ? -2 : 6) {
                 header(ref)
                 if isExpanded {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        LazyHGrid(rows: rows, spacing: 10) {
-                            ForEach(Array(ref.catalog.genreOptions.enumerated()), id: \.element) { index, genre in
-                                NavigationLink(value: CatalogRoute(ref: ref, genre: genre,
-                                                                   title: "\(genre) \(MediaTypes.plural(ref.catalog.type))")) {
-                                    if Studio.on { StudioGenreTile(genre: genre) } else { GenreTile(genre: genre, index: index) }
-                                }
-                                .buttonStyle(.pressScale)
-                            }
-                        }
-                        .padding(.horizontal, Spacing.page)
+                    Group {
+                        if Studio.on { pictures(ref) } else { gradients(ref) }
                     }
-                    .frame(height: tileHeight * 2 + 10)
                     .scrollClipDisabled()
                     .transition(.opacity)
                 }
             }
         }
+    }
+
+    private func pictures(_ ref: CatalogRef) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            LazyHStack(spacing: Spacing.rail) {
+                ForEach(ref.catalog.genreOptions, id: \.self) { genre in
+                    link(ref, genre) { StudioGenreTile(genre: genre) }
+                        .containerRelativeFrame(.horizontal) { width, _ in Studio.genreWidth(on: width) }
+                }
+            }
+            .padding(.horizontal, Spacing.page)
+            .scrollTargetLayout()
+        }
+        .scrollTargetBehavior(.viewAligned)
+    }
+
+    private func gradients(_ ref: CatalogRef) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            LazyHGrid(rows: rows, spacing: 10) {
+                ForEach(Array(ref.catalog.genreOptions.enumerated()), id: \.element) { index, genre in
+                    link(ref, genre) { GenreTile(genre: genre, index: index) }
+                }
+            }
+            .padding(.horizontal, Spacing.page)
+        }
+        .frame(height: 138)
+    }
+
+    private func link(_ ref: CatalogRef, _ genre: String, @ViewBuilder label: () -> some View) -> some View {
+        NavigationLink(value: CatalogRoute(ref: ref, genre: genre, title: "\(genre) \(MediaTypes.plural(ref.catalog.type))"), label: label)
+            .buttonStyle(.pressScale)
     }
 
     private func header(_ ref: CatalogRef) -> some View {
@@ -51,9 +72,12 @@ struct DiscoverGenreTiles: View {
                 Text("Browse by genre")
                     .font(Studio.on ? .studio(Studio.sectionSize, .semibold) : .display(21, weight: .medium))
                     .foregroundStyle(Color.ink)
-                Text(MediaTypes.plural(ref.catalog.type))
-                    .font(Studio.on ? .studio(Studio.metaSize) : .subheadline)
-                    .foregroundStyle(Color.inkSubtle)
+                // Studio's tabs right above already say it, unless these are the movie genres standing in for another type.
+                if !Studio.on || ref.catalog.type != type {
+                    Text(MediaTypes.plural(ref.catalog.type))
+                        .font(Studio.on ? .studio(Studio.metaSize) : .subheadline)
+                        .foregroundStyle(Color.inkSubtle)
+                }
                 Spacer(minLength: 8)
                 Image(systemName: "chevron.down")
                     .font(.system(size: 13, weight: .semibold))
@@ -71,33 +95,39 @@ struct DiscoverGenreTiles: View {
     }
 }
 
-/// Studio's genre tile: the genre's name on dimmed artwork from a well-known title.
+/// Studio's genre tile: a well-known title's artwork, left bright, with the genre's name on a shaded foot.
 private struct StudioGenreTile: View {
     let genre: String
 
     var body: some View {
         Color.surface
-            .overlay { if let art { RemoteImage(url: art, maxPoints: 200) { Color.surface }.overlay(Color.black.opacity(0.52)) } }
-            .overlay(alignment: .bottomLeading) {
-                Text(genre).font(.studio(Studio.bodySize, .semibold)).foregroundStyle(Color.ink).lineLimit(1).minimumScaleFactor(0.8)
-                    .padding(.horizontal, 12).padding(.bottom, 10)
+            .overlay { if let art { RemoteImage(url: art, maxPoints: 200) { Color.surface } } }
+            .overlay {
+                LinearGradient(stops: [.init(color: .clear, location: 0.4), .init(color: .black.opacity(0.75), location: 1)],
+                               startPoint: .top, endPoint: .bottom)
             }
-            .frame(width: 148, height: 78)
+            .overlay(alignment: .bottomLeading) {
+                Text(genre).font(.studio(Studio.bodySize, .semibold)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.8)
+                    .shadow(color: .black.opacity(0.5), radius: 3, y: 1)
+                    .padding(.horizontal, 12).padding(.bottom, 9)
+            }
+            // The shape of the artwork, so nothing is cut off.
+            .aspectRatio(16 / 9, contentMode: .fit)
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(genre)
     }
 
-    private var art: URL? { Self.titles[genre.lowercased()].flatMap { URL(string: "https://images.metahub.space/background/small/\($0)/img") } }
+    private var art: URL? { Self.titles[genre.lowercased()].flatMap { URL(string: "https://images.metahub.space/background/medium/\($0)/img") } }
 
-    /// IMDb numbers of the titles whose artwork stands for a genre.
+    /// IMDb numbers of the titles whose artwork stands for a genre: one clear subject each, so it still reads this small.
     private static let titles = [
-        "action": "tt1392190", "adventure": "tt0120737", "animation": "tt4633694", "biography": "tt15398776", "comedy": "tt2278388",
-        "crime": "tt0068646", "documentary": "tt7775622", "drama": "tt0111161", "family": "tt4468740", "fantasy": "tt0457430",
-        "history": "tt0172495", "horror": "tt0081505", "mystery": "tt8946378", "romance": "tt3783958", "sci-fi": "tt1856101",
-        "science fiction": "tt1856101", "sport": "tt1950186", "thriller": "tt0114369", "war": "tt8579674", "western": "tt1853728",
-        "music": "tt2582802", "musical": "tt1485796", "reality-tv": "tt0239195", "talk-show": "tt3530232", "game-show": "tt0159881", "news": "tt0123338",
+        "action": "tt2911666", "adventure": "tt0107290", "animation": "tt0245429", "biography": "tt15398776", "comedy": "tt1119646",
+        "crime": "tt0903747", "documentary": "tt0428803", "drama": "tt0120338", "family": "tt4468740", "fantasy": "tt0241527",
+        "history": "tt0172495", "horror": "tt1396484", "mystery": "tt1475582", "romance": "tt3783958", "sci-fi": "tt0816692",
+        "science fiction": "tt0816692", "sport": "tt16311594", "thriller": "tt0468569", "war": "tt0078788", "western": "tt4236770",
+        "music": "tt1727824", "musical": "tt1485796", "reality-tv": "tt0239195", "talk-show": "tt3697842", "game-show": "tt0159881", "news": "tt0123338",
     ]
 }
 

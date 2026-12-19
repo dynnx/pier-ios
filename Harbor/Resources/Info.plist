@@ -75,8 +75,12 @@
 	<string>Pier uses Face ID to unlock the app and its parental controls.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Pier connects to streaming and media servers on your network, and finds TVs to cast to or control.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Pier records you when you practice saying a line in Subling, so you can hear yourself next to the film. The recording stays on this device and is thrown away after.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Pier saves video frames you capture to your photo library.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Subling checks the words you say against the line. For some languages Apple does this on its servers.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>UIBackgroundModes</key>

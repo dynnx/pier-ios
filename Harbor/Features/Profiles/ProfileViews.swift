@@ -381,7 +381,7 @@ struct ProfileEditorView: View {
             Button("Delete", role: .destructive) { if let profile { store.delete(profile.id) }; dismiss() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Their watchlist, history, settings and sign-ins on this phone are removed." + (CloudSync.shared.isSignedIn ? " The profile goes on your other devices too." : "") + " Accounts on Stremio, Trakt and other services are not touched.")
+            Text("Their watchlist, history, settings and sign-ins on this \(CastHere.name) are removed." + (CloudSync.shared.isSignedIn ? " The profile goes on your other devices too." : "") + " Accounts on Stremio, Trakt and other services are not touched.")
         }
     }
 
@@ -414,6 +414,7 @@ struct ProfilesSettingsView: View {
     @Environment(AppRouter.self) private var router
     @State private var unlocking: Profile?
     @State private var editing: Profile?
+    @State private var toldAll = false
     private var store: ProfileStore { .shared }
 
     var body: some View {
@@ -434,7 +435,7 @@ struct ProfilesSettingsView: View {
                 }
                 NavigationLink { ProfileEditorView(profile: nil) } label: { Label("Add a profile", systemImage: "plus.circle") }
             } footer: {
-                Text("Each person has their own watchlist, history, lists, manga, accounts, theme and settings. What you had before profiles belongs to the first one. Debrid services, media servers, Live TV, downloads and metadata keys are shared by everyone on this phone.")
+                Text("Each person has their own watchlist, history, lists, manga, accounts, theme and settings. What you had before profiles belongs to the first one. Debrid services, media servers, Live TV, downloads and metadata keys are shared by everyone on this \(CastHere.name).")
             }
             .harborRows()
             Section {
@@ -442,7 +443,16 @@ struct ProfilesSettingsView: View {
                     router.sheet = nil
                     withAnimation(.harbor()) { store.isPicking = true }
                 }
-                SettingToggle(title: "Ask who's watching", detail: "Shows the profiles each time Pier opens, when there is more than one.", isOn: $store.asksAtLaunch)
+                SettingToggle(title: "Ask who's watching when Pier opens", detail: "Only when there is more than one profile. One with a PIN always asks for it.", isOn: $store.asksAtLaunch)
+                    .onChange(of: store.asksAtLaunch) { toldAll = false }
+                if CloudSync.shared.isSignedIn {
+                    Button("Use on all my devices") {
+                        CloudSync.shared.askEverywhere()
+                        toldAll = true
+                    }
+                }
+            } footer: {
+                if toldAll { Text("Done. Your other devices change the next time they sync.") }
             }
             .harborRows()
         }

@@ -68,6 +68,7 @@ final class MangaImageLoader: @unchecked Sendable {
         req.setValue(MangaDexClient.isPage(url) ? TrackerHTTP.userAgent : Self.userAgent, forHTTPHeaderField: "User-Agent")
         for (k, v) in headersByURL[url.absoluteString] ?? url.host.flatMap({ headersByHost[$0] }) ?? [:] { req.setValue(v, forHTTPHeaderField: k) }
         if let a = authByBaseUnlocked(url.absoluteString) { req.setValue(a, forHTTPHeaderField: "Authorization") }
+        if let ticket = SiteChecks.shared.ticket(for: url) { ForeignWeb.show(ticket, on: &req, keptBy: nil) }
         return req
     }
 

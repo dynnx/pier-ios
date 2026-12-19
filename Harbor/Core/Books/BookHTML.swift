@@ -91,6 +91,36 @@ enum BookHTML {
             .replacingOccurrences(of: " ?\\n[ \\n]*", with: "\n", options: .regularExpression).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    // MARK: Reading aloud
+
+    private static let blocks: Set<String> = [
+        "p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "ul", "ol", "li", "dl", "dt", "dd", "table", "caption", "tr", "td", "th", "pre", "figure", "figcaption",
+        "section", "article", "aside", "header", "footer", "center", "hr", "img",
+    ]
+
+    /// The text of a cleaned page in reading order. `aside` is text that is shown but not said: the small reading over a
+    /// character, and the number of a footnote. `block` comes between paragraphs.
+    static func walk(_ html: String, text: (_ text: String, _ aside: Bool) -> Void, block: () -> Void) {
+        var quiet = 0, note: String?, breaks = 0
+        scan(html) { token in
+            switch token {
+            case .text(let t):
+                if note != nil { note! += t } else { text(t, quiet > 0) }
+                if !t.allSatisfy(\.isWhitespace) { breaks = 0 }
+            case .open(let name, _, let closed):
+                if name == "br" { breaks += 1; if breaks > 1 { block() } else { text(" ", true) } }
+                if blocks.contains(name) { block() }
+                if name == "rt" || name == "rp", !closed { quiet += 1 }
+                if name == "sup", !closed, note == nil { note = "" }
+            case .close(let name):
+                if name == "rt" || name == "rp" { quiet = max(0, quiet - 1) }
+                if name == "sup", let n = note { note = nil; text(n, quiet > 0 || !n.contains(where: \.isLetter)) }
+                if blocks.contains(name) { block() }
+            }
+        }
+        if let note { text(note, true) }
+    }
+
     // MARK: Reading tags
 
     private enum Token { case text(String), open(String, [String: String], closed: Bool), close(String) }

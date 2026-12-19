@@ -52,7 +52,7 @@ struct TogetherSettingsSection: View {
                     relayDraft = TogetherWire.publicRelay
                     save()
                 } label: {
-                    Label("Use Harbor's public relay", systemImage: "globe")
+                    Label("Use the public relay", systemImage: "globe")
                 }
                 .disabled(testing)
             }

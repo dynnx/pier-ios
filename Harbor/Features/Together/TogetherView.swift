@@ -178,7 +178,7 @@ struct TogetherView: View {
                 }
                 if store.hasRelay { Button("Cancel") { editingRelay = false }.buttonStyle(.studio()) }
             }
-            Button("Use Harbor's public relay instead") {
+            Button("Use the public relay instead") {
                 relayDraft = TogetherWire.publicRelay
                 saveRelay()
             }
@@ -633,7 +633,7 @@ struct TogetherView: View {
                         .buttonStyle(GlassPillStyle())
                 }
             }
-            Button("Use Harbor's public relay instead") {
+            Button("Use the public relay instead") {
                 relayDraft = TogetherWire.publicRelay
                 saveRelay()
             }

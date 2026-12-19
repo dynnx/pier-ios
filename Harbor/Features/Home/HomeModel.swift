@@ -15,8 +15,9 @@ enum HomeFilter: String, CaseIterable, Identifiable {
 }
 
 struct HomeRow: Identifiable {
-    /// The last three are Studio's: a big picture before the posters, wide pictures of episodes, and posters beside their day.
-    enum Style { case posters, rank, led, episodes, days }
+    /// The next three are Studio's: a big picture before the posters, wide pictures of episodes, and posters beside their day.
+    /// The last is a tile's.
+    enum Style { case posters, rank, led, episodes, days, wide }
     var id: String
     var title: String
     var style: Style = .posters
@@ -37,8 +38,12 @@ final class HomeModel {
     private(set) var isLoading = false
     private(set) var failed = false
     private(set) var loadedSignature: String?
+    /// Home's own, for the pictures in the list of things to add.
+    private(set) static weak var latest: HomeModel?
 
     @ObservationIgnored private var generation = 0
+    @ObservationIgnored private var isTiled = false
+    @ObservationIgnored private var needsHero = true
     @ObservationIgnored private var specs: [RowSpec] = []
     @ObservationIgnored private var requested: Set<String> = []
     @ObservationIgnored private var franchises: [AnimeRail.Pool: Set<String>] = [:]
@@ -72,13 +77,31 @@ final class HomeModel {
         let gen = generation
         isLoading = true
         failed = false
-        let specs = specs(for: filter)
+        let store = HomeRailsStore.shared
+        let isHome = filter == .all && !store.classicHome
+        let tiled = isHome && store.usesTiles
+        if filter == .all { Self.latest = self }
+        // Tiles ask for their rows themselves, as they come into view.
+        needsHero = tiled ? store.tiles.contains { $0.kind == .banner && ($0.source == HomeTiles.mix || $0.source == HomeTiles.picks) } : store.showBanner
+        isTiled = tiled
+        var specs = specs(for: filter, everything: tiled)
+        if tiled { for i in specs.indices { specs[i].lazy = true } }
+        let picks = isHome && needsHero && !ProfileStore.shared.active.isKid
+        let chosen = picks ? store.bannerRow.flatMap(HomeRailsStore.names().own).flatMap { id in specs.firstIndex { $0.id == id && !Self.isLive(id) } } : nil
+        if let chosen { specs[chosen].lazy = false }
         self.specs = specs
         requested = []
         franchises = [:]
         rows = specs.map { HomeRow(id: $0.id, title: $0.title, style: $0.style, route: $0.route, tmdbRoute: $0.tmdbRoute, animeRoute: $0.animeRoute) }
         if loadedSignature != sig { hero = [] }
         loadedSignature = sig
+
+        // Pier's own list, unless a row was chosen or Classic, which is the rows below.
+        let feed = picks && chosen == nil && store.feed != .classic ? Task {
+            let found = await HeroFeed.load(store.feed).filter { !ParentalStore.shared.hidesAnime || !$0.isAnimeRecord }
+            if gen == generation, !found.isEmpty { hero = Array(found.prefix(8)) }
+        } : nil
+        let leader = chosen ?? (feed == nil ? specs.firstIndex { !$0.lazy } : nil)
 
         await withTaskGroup(of: (Int, [MetaItem]).self) { group in
             for (i, spec) in specs.enumerated() where !spec.lazy {
@@ -87,12 +110,18 @@ final class HomeModel {
             for await (i, metas) in group {
                 guard gen == generation, i < rows.count else { continue }
                 fill(i, spec: specs[i], metas)
-                if i == specs.firstIndex(where: { !$0.lazy }), hero.isEmpty {
+                if i == leader, chosen != nil || hero.isEmpty {
                     hero = Self.dedupe(metas).filter { $0.heroBackgroundURL != nil }.prefix(8).map { $0 }
                 }
             }
         }
+        await feed?.value
         guard gen == generation else { return }
+        if tiled, needsHero, hero.isEmpty, let i = specs.firstIndex(where: { $0.lazy && Self.isCatalog($0.id) }), requested.insert(specs[i].id).inserted {
+            let metas = await specs[i].load()
+            guard gen == generation else { return }
+            fill(i, spec: specs[i], metas)
+        }
         if filter == .anime, hero.isEmpty { await loadAnimeHero(generation: gen) }
         guard gen == generation else { return }
         isLoading = false
@@ -118,6 +147,10 @@ final class HomeModel {
 
     /// Home's rows that wait to be scrolled to don't count until they were asked for.
     private func nothingCame(_ filter: HomeFilter?) -> Bool {
+        if isTiled {
+            let wanted = rows.filter { requested.contains($0.id) || $0.isLoaded }
+            return needsHero && hero.isEmpty && !wanted.isEmpty && wanted.allSatisfy { $0.isLoaded && $0.metas.isEmpty }
+        }
         let waits = filter != nil && filter != .anime
         return rows.indices.allSatisfy { i in (waits && specs[i].lazy && !rows[i].isLoaded) || (rows[i].isLoaded && rows[i].metas.isEmpty) }
     }
@@ -155,10 +188,48 @@ final class HomeModel {
         hero = picks.indices.compactMap { found[$0] }
     }
 
-    var visibleRows: [HomeRow] { rows.filter { !$0.isLoaded || $0.metas.count >= 3 } }
+    var visibleRows: [HomeRow] {
+        rows.compactMap { row in Self.isLive(row.id) ? Self.live(row) : !row.isLoaded || row.metas.count >= 3 ? row : nil }
+    }
 
-    /// Every row a page can have, without loading any, for arranging them.
-    func outline(for filter: HomeFilter = .all) -> [HomeRow] { specs(for: filter).map { HomeRow(id: $0.id, title: $0.title, style: $0.style) } }
+    /// Every row a page can have, without loading any, for arranging them. `everything` has the lists that aren't on the normal Home too.
+    func outline(for filter: HomeFilter = .all, everything: Bool = false) -> [HomeRow] {
+        specs(for: filter, everything: everything).map { HomeRow(id: $0.id, title: $0.title, style: $0.style) }
+    }
+
+    // MARK: The person's own: added sources, lists, the watchlist
+
+    static let watchlistRow = "harbor-watchlist"
+    /// Rows that come straight from a store on the phone, so a change shows at once.
+    static func isLive(_ id: String) -> Bool { id.hasPrefix("source-") || id.hasPrefix(HomeRailsStore.listPrefix) || id == watchlistRow }
+    /// An ordinary list of titles, not one of Harbor's own rows.
+    static func isCatalog(_ id: String) -> Bool { !isLive(id) && !id.hasPrefix("svc-") && !id.hasPrefix("anime-") && !id.hasPrefix("trakt-") }
+
+    private static func live(_ row: HomeRow) -> HomeRow? {
+        var row = row
+        row.isLoaded = true
+        if let source = HomeRailsStore.shared.source(row.id) {
+            row.title = source.title
+            return row
+        }
+        if row.id == watchlistRow {
+            row.metas = LibraryStore.shared.watchlist.prefix(24).map(\.meta)
+        } else if let list = ListsStore.shared.lists.first(where: { HomeRailsStore.listPrefix + $0.id == row.id }) {
+            row.title = list.name
+            row.metas = list.items.prefix(24).map(\.meta)
+        }
+        return row.metas.isEmpty ? nil : row
+    }
+
+    private func ownRows(everything: Bool) -> [RowSpec] {
+        let store = HomeRailsStore.shared
+        var out = store.sources.map { RowSpec(id: $0.rowID, title: $0.title, lazy: true) { [] } }
+        out += ListsStore.shared.lists.filter { everything || store.listRows.contains($0.id) }.map {
+            RowSpec(id: HomeRailsStore.listPrefix + $0.id, title: $0.name, lazy: true) { [] }
+        }
+        if everything { out.append(RowSpec(id: Self.watchlistRow, title: "My Watchlist", lazy: true) { [] }) }
+        return out
+    }
 
     private static func dedupe(_ metas: [MetaItem]) -> [MetaItem] {
         var seen = Set<String>(), out: [MetaItem] = []
@@ -287,9 +358,9 @@ final class HomeModel {
             + specs.filter { !$0.id.hasPrefix("svc-") && !first.contains($0.id) }
     }
 
-    private func specs(for filter: HomeFilter) -> [RowSpec] { mixed(rowSpecs(for: filter)) }
+    private func specs(for filter: HomeFilter, everything: Bool = false) -> [RowSpec] { mixed(rowSpecs(for: filter, everything: everything)) }
 
-    private func rowSpecs(for filter: HomeFilter) -> [RowSpec] {
+    private func rowSpecs(for filter: HomeFilter, everything: Bool) -> [RowSpec] {
         let hasTMDB = AppSettings.shared.hasTMDB
         switch filter {
         case .all:
@@ -331,7 +402,9 @@ final class HomeModel {
                         cinemeta("series", "cm-s-comedy", "Comedy Series", genre: "Comedy"),
                         cinemeta("movie", "cm-documentary", "Documentaries", genre: "Documentary")]
             }
-            return Studio.on ? studioHome(out) : out
+            if Studio.on { out = studioHome(out) }
+            out.insert(contentsOf: ownRows(everything: everything), at: out.lastIndex { $0.id.hasPrefix("svc-") }.map { $0 + 1 } ?? 0)
+            return out
         case .movies:
             var out: [RowSpec] = []
             if hasTMDB {

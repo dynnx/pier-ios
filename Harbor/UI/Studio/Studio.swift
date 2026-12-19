@@ -24,9 +24,28 @@ enum Studio {
     /// Space between wide cards, and between a section's title and its cards.
     static let cardGap: CGFloat = 16
     static let headerGap: CGFloat = 12
+
+    // The gaps of Home and Discover, as the eye sees them: 12 to 16 from a heading to its cards, 16 to 20 between things that
+    // belong together, 36 to 38 before a new section. Buttons are tapped over 44 points but drawn smaller, so the numbers in
+    // the code are lower than that where one of them is next to the gap.
+
+    /// Posters in a row, sized so that the next one always shows at the edge of an iPhone.
+    static func posterWidth(on screen: CGFloat) -> CGFloat { peeking(3, at: 118, on: screen) }
+    static func genreWidth(on screen: CGFloat) -> CGFloat { peeking(2, at: 176, on: screen) }
+    /// The width at which `count` cards leave a piece of the next one in view, never more than `full`.
+    private static func peeking(_ count: CGFloat, at full: CGFloat, on screen: CGFloat) -> CGFloat {
+        guard screen > 0 else { return full }
+        let fitted = (screen - Spacing.page - count * Spacing.rail - 28) / count
+        return min(full, max(full * 0.8, (fitted / 2).rounded(.down) * 2))
+    }
     /// The faint fill of tracks and quiet rows, and the dark pill on top of artwork.
     static var wash: Color { Color.ink.opacity(0.06) }
     static let onArt = Color.black.opacity(0.62)
+}
+
+extension EnvironmentValues {
+    /// How wide the posters of a row are; Home fits them to the screen.
+    @Entry var posterWidth: CGFloat = 118
 }
 
 extension Font {

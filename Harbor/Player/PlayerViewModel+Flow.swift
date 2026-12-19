@@ -197,7 +197,9 @@ extension PlayerViewModel {
         reportEnded(finished: isFinished || position >= upNextTrigger || hasEnded)
         for task in [segmentTask, sourceTask, upNextTask, subtitleLoadTask, laterSourcesTask] { task?.cancel() }
 
+        if next.media?.metaId != request.media?.metaId { anime4K = .automatic }
         request = next
+        updateShaders()
         title = next.title
         subtitle = next.subtitle
         artwork = next.artwork ?? artwork
@@ -253,7 +255,7 @@ extension PlayerViewModel {
         }
     }
 
-    func switchSource(_ source: PlaybackSource) {
+    func switchSource(_ source: PlaybackSource, byHand: Bool = true) {
         guard source.id != currentSourceID || phase != .playing, switchingSourceID == nil else { return }
         switchingSourceID = source.id
         Haptics.select()
@@ -265,7 +267,7 @@ extension PlayerViewModel {
         sourceTask?.cancel()
         sourceTask = Task { [weak self] in
             do {
-                let resolved = try await source.resolve()
+                let resolved = try await source.resolve(byHand)
                 guard let self, !Task.isCancelled, !self.closed else { return }
                 self.switchingSourceID = nil
                 self.pendingSwitch = fallback
@@ -275,7 +277,20 @@ extension PlayerViewModel {
             } catch {
                 guard let self, !Task.isCancelled else { return }
                 self.switchingSourceID = nil
-                self.showToast("Couldn't open that source")
+                if !byHand {
+                    if self.advanceToNextSource(reason: "Trying the next source.") { return }
+                    if let died = self.sourceDied { return self.fail(died) }
+                } else if self.panel == .sources {
+                    if case TorrentEngine.Problem.needsConsent(let because) = error {
+                        self.asking = (source.id, because)
+                        return
+                    }
+                    // The panel covers what is said at the top.
+                    self.panel = nil
+                }
+                self.showToast((error as? DebridError)?.localizedDescription
+                    ?? (error as? TorrentEngine.Problem)?.localizedDescription
+                    ?? (error as? TorrentKit.Failure)?.message ?? "Couldn't open that source", for: 4)
                 Haptics.warn()
             }
         }
@@ -283,7 +298,24 @@ extension PlayerViewModel {
 
     // MARK: Failures
 
+    /// YouTube's own player takes over on the same screen; this one closes as it goes away.
+    func goOnInYouTube(_ page: URL, start: Double?) {
+        guard !closed, let shown = PlayerPresenter.shared.current else { return }
+        engine?.stop()
+        var next = request
+        next.id = shown.id
+        next.url = page
+        next.headers = [:]
+        next.resumeAt = start
+        PlayerPresenter.shared.current = next
+    }
+
     func loadFailed(_ raw: String) {
+        // An addon's link to a YouTube video died, or held no picture: YouTube's own player still has it.
+        if !isLive, let id = YouTubeVideo.id(inAddonID: media?.videoId) ?? YouTubeVideo.id(inAddonID: media?.metaId),
+           let page = YouTubeVideo.page(id) {
+            return goOnInYouTube(page, start: position > 1 ? position : requestedStart)
+        }
         if let previous = pendingSwitch {
             // The new source did not play: go back to the one that did.
             pendingSwitch = nil
@@ -294,8 +326,23 @@ extension PlayerViewModel {
             return
         }
         if isLive, reconnectLive(reason: Self.message(for: raw)) { return }
+        sourceDied = TorrentEngine.shared.reason(for: currentURL) ?? Self.message(for: raw)
         if advanceToNextSource(reason: "That source didn't play. Trying the next one.") { return }
-        fail(Self.message(for: raw))
+        fail(sourceDied ?? Self.message(for: raw))
+    }
+
+    /// iOS cut the connections while the app slept, so a torrent has to be opened again where it stood.
+    func torrentRevived(from old: URL, to url: URL) {
+        guard !closed, currentURL == old, !hasEnded else { return }
+        var spot = position
+        if let away = backgroundPosition, duration > 0, duration - spot < 30 { spot = away }
+        beginLoad(url: url, headers: currentHeaders, start: spot > 1 ? spot : requestedStart, paused: pausedWhileAway)
+    }
+
+    func torrentStopped(_ url: URL, because reason: String) {
+        guard !closed, currentURL == url, !hasEnded else { return }
+        pause()
+        fail(reason)
     }
 
     func fail(_ message: String) {
@@ -313,6 +360,21 @@ extension PlayerViewModel {
         liveRetries = 0
         reconnectAttempt = 0
         let resume = position > 5 ? position : request.resumeAt
+        if TorrentEngine.shared.owns(currentURL) {
+            phase = .loading
+            sourceTask?.cancel()
+            sourceTask = Task { [weak self, currentURL] in
+                do {
+                    let url = try await TorrentEngine.shared.reopen(currentURL)
+                    guard let self, !Task.isCancelled, !self.closed else { return }
+                    self.beginLoad(url: url, headers: self.currentHeaders, start: resume)
+                } catch {
+                    guard let self, !Task.isCancelled, !self.closed else { return }
+                    self.fail(error.localizedDescription)
+                }
+            }
+            return
+        }
         beginLoad(url: currentURL, headers: currentHeaders, start: isLive ? nil : resume)
     }
 

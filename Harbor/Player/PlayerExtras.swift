@@ -125,7 +125,7 @@ extension PlayerViewModel {
         showToast(reason)
         pendingSwitch = nil
         switchingSourceID = nil
-        switchSource(next)
+        switchSource(next, byHand: false)
         return true
     }
 
@@ -169,6 +169,10 @@ extension PlayerViewModel {
         controller.player = player
         controller.allowsPictureInPicturePlayback = true
         controller.canStartPictureInPictureAutomaticallyFromInline = true
+        SystemPlayerReturn.follow(controller) { [weak self] seconds in
+            guard let self, !self.isLive else { return }
+            self.seek(to: seconds)
+        }
         presenter.present(controller, animated: true) {
             player.play()
             if showingAirPlay { Self.showAirPlayList(in: controller.view) }
@@ -191,6 +195,49 @@ extension PlayerViewModel {
         var top = scene?.keyWindow?.rootViewController
         while let presented = top?.presentedViewController { top = presented }
         return top
+    }
+}
+
+/// Hands the place reached in the system player back to Pier's own, so a film watched on the TV goes on from there.
+@MainActor
+private final class SystemPlayerReturn: NSObject, @preconcurrency AVPlayerViewControllerDelegate {
+    /// The controller keeps its delegate weakly. There is one system player at a time.
+    private static var current: SystemPlayerReturn?
+
+    private let back: (Double) -> Void
+    private var inPictureInPicture = false
+
+    private init(back: @escaping (Double) -> Void) {
+        self.back = back
+    }
+
+    static func follow(_ controller: AVPlayerViewController, back: @escaping (Double) -> Void) {
+        let follower = SystemPlayerReturn(back: back)
+        current = follower
+        controller.delegate = follower
+    }
+
+    func playerViewController(_ controller: AVPlayerViewController, willEndFullScreenPresentationWithAnimationCoordinator coordinator: any UIViewControllerTransitionCoordinator) {
+        coordinator.animate(alongsideTransition: nil) { [weak self] context in
+            // A swipe down that was let go again leaves the player open.
+            guard let self, !context.isCancelled, !self.inPictureInPicture else { return }
+            self.finish(controller)
+        }
+    }
+
+    func playerViewControllerWillStartPictureInPicture(_ controller: AVPlayerViewController) {
+        inPictureInPicture = true
+    }
+
+    func playerViewControllerDidStopPictureInPicture(_ controller: AVPlayerViewController) {
+        inPictureInPicture = false
+        if controller.presentingViewController == nil { finish(controller) }
+    }
+
+    private func finish(_ controller: AVPlayerViewController) {
+        controller.player?.pause()
+        if let seconds = controller.player?.currentTime().seconds, seconds.isFinite, seconds > 1 { back(seconds) }
+        if Self.current === self { Self.current = nil }
     }
 }
 

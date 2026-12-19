@@ -123,6 +123,16 @@ extension MetaItem {
     /// "2026, Show": the grey line under a Studio poster.
     var studioKind: String { MediaTypes.singular(type) }
     var studioLine: String { [year, MediaTypes.singular(type)].compactMap { $0 }.joined(separator: ", ") }
+    /// The score to write under a poster: none when scores are off, or already drawn on the poster itself.
+    @MainActor var studioScore: String? {
+        guard AppSettings.shared.showRatingsOnPosters, RPDB.posterURL(for: self) == nil else { return nil }
+        return ratingValue.map { String(format: "%.1f", $0) }
+    }
+    /// "2024 · ★ 7.4", for a grid that holds one kind of title and so needn't name it.
+    @MainActor var studioScoreLine: String {
+        let parts = [year, studioScore.map { "★ " + $0 }].compactMap { $0 }
+        return parts.isEmpty ? studioKind : parts.joined(separator: " · ")
+    }
 }
 
 // MARK: - Rails
@@ -431,25 +441,38 @@ struct CatalogRoute: Hashable {
 }
 
 /// Adaptive poster grid with infinite scroll. `loader(skip)` returns the next page (empty = end).
-struct MetaGrid: View {
+struct MetaGrid<Middle: View>: View {
     let reloadKey: String
     let loader: (Int) async throws -> [MetaItem]
+    /// Something across the whole width after the first two rows of posters.
+    let middle: Middle?
+
+    init(reloadKey: String, loader: @escaping (Int) async throws -> [MetaItem], @ViewBuilder middle: () -> Middle) {
+        self.reloadKey = reloadKey; self.loader = loader; self.middle = middle()
+    }
 
     @State private var items: [MetaItem] = []
     @State private var isLoading = false
     @State private var reachedEnd = false
     @State private var error: String?
     @State private var loadedKey: String?
+    @State private var perRow = 3
 
     private let columns = [GridItem(.adaptive(minimum: 104, maximum: 170), spacing: 12, alignment: .top)]
+    private var lead: Int { perRow * 2 }
 
     var body: some View {
-        Group {
+        content
+            // As many as the adaptive columns fit, so the first part always ends with a full row.
+            .onGeometryChange(for: Int.self) { max(1, Int(($0.size.width - Spacing.page * 2 + 12) / 116)) } action: { perRow = $0 }
+            .task(id: reloadKey) { await reload() }
+    }
+
+    private var content: some View {
+        VStack(spacing: 0) {
             if items.isEmpty && isLoading {
-                LazyVGrid(columns: columns, spacing: Studio.on ? 22 : 16) {
-                    ForEach(0..<12, id: \.self) { _ in Skeleton().aspectRatio(2.0 / 3.0, contentMode: .fit) }
-                }
-                .padding(.horizontal, Spacing.page)
+                skeletons(middle == nil ? 12 : lead)
+                if let middle { middle; skeletons(lead) }
             } else if items.isEmpty, let error {
                 EmptyStateView(symbol: "wifi.exclamationmark", title: "Couldn't load this catalog", message: error,
                                actionTitle: "Try again") { Task { await reload() } }
@@ -458,31 +481,59 @@ struct MetaGrid: View {
                 EmptyStateView(symbol: "square.stack", title: "Nothing here", message: "This catalog didn't return any titles for the current filters.")
                     .frame(minHeight: 360)
             } else {
-                LazyVGrid(columns: columns, spacing: Studio.on ? 22 : 16) {
-                    ForEach(items) { meta in
-                        NavigationLink(value: meta) {
-                            VStack(alignment: .leading, spacing: Studio.on ? 8 : 6) {
-                                PosterImage(meta: meta).aspectRatio(2.0 / 3.0, contentMode: .fit)
-                                if Studio.on {
-                                    StudioCardText(title: meta.name, detail: meta.studioLine)
-                                } else {
-                                    Text(meta.name)
-                                        .font(.system(size: 12.5, weight: .medium))
-                                        .foregroundStyle(Color.inkMuted)
-                                        .lineLimit(1)
-                                }
-                            }
-                        }
-                        .buttonStyle(.pressScale)
-                        .metaContextMenu(meta)
-                        .onAppear { if meta.id == items.last?.id { Task { await loadMore() } } }
-                    }
+                if let middle {
+                    posters(items.prefix(lead))
+                    middle
+                    if items.count > lead { posters(items.dropFirst(lead)) }
+                } else {
+                    posters(items[...])
                 }
-                .padding(.horizontal, Spacing.page)
                 if isLoading { ProgressView().tint(.inkMuted).padding(.vertical, 20).frame(maxWidth: .infinity) }
             }
+            // Still there when the catalog has nothing to show.
+            if items.isEmpty, !isLoading, loadedKey != nil, let middle { middle }
         }
-        .task(id: reloadKey) { await reload() }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func skeletons(_ count: Int) -> some View {
+        LazyVGrid(columns: columns, spacing: Studio.on ? 22 : 16) {
+            ForEach(0..<count, id: \.self) { _ in Skeleton().aspectRatio(2.0 / 3.0, contentMode: .fit) }
+        }
+        .padding(.horizontal, Spacing.page)
+    }
+
+    private func posters(_ metas: ArraySlice<MetaItem>) -> some View {
+        LazyVGrid(columns: columns, spacing: Studio.on ? 22 : 16) {
+            ForEach(metas) { meta in
+                NavigationLink(value: meta) { poster(meta) }
+                    .buttonStyle(.pressScale)
+                    .metaContextMenu(meta)
+                    .onAppear { if meta.id == items.last?.id { Task { await loadMore() } } }
+            }
+        }
+        .padding(.horizontal, Spacing.page)
+    }
+
+    @ViewBuilder private func poster(_ meta: MetaItem) -> some View {
+        if Studio.on {
+            VStack(alignment: .leading, spacing: 8) {
+                // The score is in the line under it, so nothing covers the picture.
+                PosterImage(meta: meta, showRating: false).aspectRatio(2.0 / 3.0, contentMode: .fit)
+                StudioCardText(title: meta.name, detail: meta.studioScoreLine, titleLines: 2)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel([meta.name, meta.year, meta.studioScore.map { "Rated " + $0 }].compactMap { $0 }.joined(separator: ", "))
+            .accessibilityAddTraits(.isButton)
+        } else {
+            VStack(alignment: .leading, spacing: 6) {
+                PosterImage(meta: meta).aspectRatio(2.0 / 3.0, contentMode: .fit)
+                Text(meta.name)
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(Color.inkMuted)
+                    .lineLimit(1)
+            }
+        }
     }
 
     private func reload() async {
@@ -544,5 +595,11 @@ struct CatalogGridView: View {
                 }
             }
         }
+    }
+}
+
+extension MetaGrid where Middle == EmptyView {
+    init(reloadKey: String, loader: @escaping (Int) async throws -> [MetaItem]) {
+        self.reloadKey = reloadKey; self.loader = loader; middle = nil
     }
 }

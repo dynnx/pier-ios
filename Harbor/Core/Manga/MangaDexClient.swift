@@ -107,6 +107,27 @@ actor MangaDexClient: MangaSourceClient {
         throw MangaDexError(message: "MangaDex is asking for a short break. Try again in a minute.")
     }
 
+    /// AniList ids of what carries exactly this name here, for an import. Some names are shared, so there can be more.
+    func anilistIDs(named name: String) async throws -> [Int] {
+        let wanted = MangaTitleKey.of(name)
+        guard !wanted.isEmpty else { return [] }
+        let ratings = ["safe", "suggestive", "erotica", "pornographic"].map { URLQueryItem(name: "contentRating[]", value: $0) }
+        // Leaves room for the rest of the app, as a library can be thousands of names.
+        nextSlot = max(nextSlot, Date()).addingTimeInterval(0.1)
+        let page = try await get("/manga", [URLQueryItem(name: "title", value: name), URLQueryItem(name: "limit", value: "10"),
+                                            URLQueryItem(name: "order[relevance]", value: "desc")] + ratings)
+        return Self.anilistIDs(named: wanted, in: page)
+    }
+    static func anilistIDs(named wanted: String, in page: [String: Any]) -> [Int] {
+        (page["data"] as? [[String: Any]] ?? []).compactMap { one in
+            let about = one["attributes"] as? [String: Any] ?? [:]
+            let names = [about["title"] as? [String: String] ?? [:]] + (about["altTitles"] as? [[String: String]] ?? [])
+            guard let id = ((about["links"] as? [String: Any])?["al"] as? String).flatMap(Int.init), id > 0,
+                  names.contains(where: { $0.values.contains { MangaTitleKey.of($0) == wanted } }) else { return nil }
+            return id
+        }
+    }
+
     private struct Scope { var language: String; var adult: Bool; var key: String { "\(language)|\(adult)" } }
 
     private func scope() async -> Scope {

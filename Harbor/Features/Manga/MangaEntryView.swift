@@ -3,7 +3,7 @@ import SwiftUI
 struct MangaDownloadsRoute: Hashable {}
 struct MangaSourceRoute: Hashable { var server: MangaServer }
 /// Looks for a title in every source by a name that can be changed.
-struct MangaNameRoute: Hashable { var title: String }
+struct MangaNameRoute: Hashable { var title: String; var isComic = false }
 
 /// Where to read a title: every source, whether it has it, and how far it goes. Tapping one switches to its chapters.
 struct MangaSourcesSection: View {
@@ -218,6 +218,40 @@ struct MangaResultsRail: View {
     }
 }
 
+/// Comics under the search tab's results, from every comics source at once, each with its source's name.
+struct ComicsResultsRail: View {
+    let query: String
+    @State private var items: [MangaSummary] = []
+    private let store = MangaStore.shared
+
+    var body: some View {
+        Group {
+            if items.isEmpty { Color.clear.frame(height: 1) } else {
+                VStack(alignment: .leading, spacing: 10) {
+                    SectionHeader(title: "Comics")
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        LazyHStack(alignment: .top, spacing: Spacing.rail) {
+                            ForEach(items.prefix(40)) { m in
+                                NavigationLink(value: m) { MangaCard(manga: m, width: 118, caption: store.server(m.serverId)?.name) }.buttonStyle(.pressScale)
+                            }
+                        }
+                        .padding(.horizontal, Spacing.page)
+                    }
+                    .scrollClipDisabled()
+                }
+            }
+        }
+        .task(id: query) {
+            try? await Task.sleep(for: .milliseconds(500))
+            guard !Task.isCancelled else { return }
+            let asked = query
+            var answered = false
+            await Comics.search(asked) { if asked == query { items = $0; answered = true } }
+            if !Task.isCancelled, !answered { items = [] }
+        }
+    }
+}
+
 /// What one source answers to a search, said in words when that is nothing.
 struct MangaSearchRail: View {
     let query: String
@@ -273,15 +307,18 @@ struct MangaSearchRail: View {
 /// Every source searched by a name of the reader's choosing, for titles filed under an unusual one.
 struct MangaOtherSourcesView: View {
     @State var title: String
+    var isComic = false
     private let store = MangaStore.shared
 
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Spacing.section) {
                 if Studio.on { ReadingSearchField(prompt: "Title", text: $title).padding(.horizontal, Spacing.page).padding(.bottom, -18) }
-                Text("Your place on AniList and MyAnimeList carries over. Chapters marked as read only on this phone don't.")
-                    .font(.footnote).foregroundStyle(Color.inkMuted).padding(.horizontal, Spacing.page)
-                ForEach(store.servers) { MangaSearchRail(query: title, source: $0) }
+                if !isComic {
+                    Text("Your place on AniList and MyAnimeList carries over. Chapters marked as read only on this \(CastHere.name) don't.")
+                        .font(.footnote).foregroundStyle(Color.inkMuted).padding(.horizontal, Spacing.page)
+                }
+                ForEach(isComic ? store.comicSources : store.mangaSources) { MangaSearchRail(query: title, source: $0) }
             }
             .padding(.vertical, 12)
         }

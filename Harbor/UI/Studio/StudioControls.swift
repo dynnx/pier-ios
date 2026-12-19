@@ -271,7 +271,7 @@ struct StudioTabs<Value: Hashable>: View {
                 if selection != options.first?.0 { reader.scrollTo(selection, anchor: .center) }
             }
         }
-        .background(alignment: .bottom) { Rectangle().fill(Color.edgeSoft).frame(height: 1) }
+        .background(alignment: .bottom) { Rectangle().fill(Color.edgeSoft).frame(height: 1).bleedsSideways() }
     }
 }
 

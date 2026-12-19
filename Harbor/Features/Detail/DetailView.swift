@@ -140,6 +140,7 @@ struct DetailView: View {
         ScrollView {
             if Studio.on { studio(library) } else { classic(library) }
         }
+        .scrollClipDisabled()
         .ignoresSafeArea(edges: .top)
         .modifier(DetailBarTitle(title: meta.name))
         .harborBackground()
@@ -184,7 +185,7 @@ struct DetailView: View {
 
     private func classic(_ library: LibraryStore) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            backdrop
+            backdrop.bleedsSideways()
             VStack(alignment: .leading, spacing: 22) {
                 titleBlock
                 actions(library)
@@ -740,7 +741,7 @@ extension DetailView {
         let panes = panes
         let current = panes.first { $0.0 == pane }?.0 ?? panes[0].0
         return VStack(alignment: .leading, spacing: 0) {
-            studioBackdrop
+            studioBackdrop.bleedsSideways()
             VStack(alignment: .leading, spacing: 16) {
                 studioHead
                 studioActions(library)

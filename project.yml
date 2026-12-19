@@ -17,11 +17,11 @@ settings:
     SWIFT_VERSION: "5.0"
     SWIFT_STRICT_CONCURRENCY: minimal
     CODE_SIGN_STYLE: Automatic
-    MARKETING_VERSION: "1.4.1"
-    CURRENT_PROJECT_VERSION: "8"
+    MARKETING_VERSION: "1.5.0"
+    CURRENT_PROJECT_VERSION: "9"
     # The full version the app shows and compares with GitHub releases, beta suffix included ("1.3.0-beta.2").
     # Apple's own version fields stay numeric. scripts/release.sh sets it.
-    HARBOR_VERSION: "1.4.1"
+    HARBOR_VERSION: "1.5.0"
     ENABLE_USER_SCRIPT_SANDBOXING: "YES"
 targets:
   Harbor:
@@ -34,6 +34,7 @@ targets:
         excludes:
           - "Subling/SublingWeb"
           - "Resources/MangaExtensions"
+          - "Resources/Anime4K"
       # Subling's web code (Harbor/Subling/README.md): a folder reference, so its files keep their
       # places and are served as subling://app/<path>.
       - path: Harbor/Subling/SublingWeb
@@ -43,10 +44,17 @@ targets:
       - path: Harbor/Resources/MangaExtensions
         type: folder
         buildPhase: resources
+      # Upscaling shaders for anime (Player/Anime4K.swift). mpv reads them from files.
+      - path: Harbor/Resources/Anime4K
+        type: folder
+        buildPhase: resources
     dependencies:
       - package: MPVKit
         product: MPVKit
       - target: HarborWidgets
+      # Plays torrents (Harbor/Core/Torrents). Static, so it is not embedded.
+      - framework: Vendor/torrent-kit/PierTorrent.xcframework
+        embed: false
     entitlements:
       path: Harbor/Resources/Harbor.entitlements
       properties:
@@ -70,6 +78,8 @@ targets:
       properties:
         CFBundleDisplayName: Pier
         HarborVersion: $(HARBOR_VERSION)
+        NSMicrophoneUsageDescription: Pier records you when you practice saying a line in Subling, so you can hear yourself next to the film. The recording stays on this device and is thrown away after.
+        NSSpeechRecognitionUsageDescription: Subling checks the words you say against the line. For some languages Apple does this on its servers.
         NSPhotoLibraryAddUsageDescription: Pier saves video frames you capture to your photo library.
         UILaunchScreen:
           UIColorName: LaunchBackground

@@ -69,7 +69,7 @@ enum AppleEars {
     }
 
     /// Subling's language codes ("es", "zh-TW") as Apple's locales.
-    private static func preferred(_ language: String) -> String {
+    static func preferred(_ language: String) -> String {
         let known = ["en": "en-US", "es": "es-ES", "pt": "pt-BR", "pt-pt": "pt-PT", "fr": "fr-FR", "de": "de-DE", "it": "it-IT", "ja": "ja-JP",
                      "ko": "ko-KR", "zh": "zh-CN", "zh-cn": "zh-CN", "zh-tw": "zh-TW", "yue": "yue-CN", "ru": "ru-RU", "ar": "ar-SA", "nl": "nl-NL",
                      "tr": "tr-TR", "pl": "pl-PL", "sv": "sv-SE", "uk": "uk-UA", "vi": "vi-VN", "th": "th-TH", "id": "id-ID", "hi": "hi-IN",

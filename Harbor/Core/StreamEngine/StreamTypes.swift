@@ -282,6 +282,8 @@ struct StreamContext {
     var isAnime: Bool = false
     var releaseDate: String?             // ISO date ("2024-03-01" or full timestamp)
     var runtimeMinutes: Int?
+    /// The id asked for is one very video, not a title that releases can be mistaken for.
+    var isExactVideo = false
 
     init(kind: String, title: String? = nil, alternateTitles: [String] = [], year: Int? = nil,
          season: Int? = nil, episode: Int? = nil, isAnime: Bool = false, releaseDate: String? = nil,

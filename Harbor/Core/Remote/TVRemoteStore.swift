@@ -245,7 +245,7 @@ final class TVRemoteStore {
             guard isLookingUpAddress else { return }
             pairing = .idle
             if let screen { pair(with: screen) } else {
-                errorMessage = "Pier isn't answering at \(place.host):\(place.port). Check the address, and that this iPhone is on the same Wi-Fi."
+                errorMessage = "Pier isn't answering at \(place.host):\(place.port). Check the address, and that this \(CastHere.name) is on the same Wi-Fi."
             }
         }
     }

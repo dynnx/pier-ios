@@ -362,7 +362,7 @@ enum HarborReceiverTitle {
         }
         let meta = model.meta
         if ParentalStore.shared.hidesAnime, PlaybackBuilder.isAnime(meta) {
-            return .failure(Reason(message: "“\(title)” is hidden on this iPhone."))
+            return .failure(Reason(message: "“\(title)” is hidden on this \(CastHere.name)."))
         }
         var video: Video?
         if !meta.isMovie {
@@ -383,7 +383,7 @@ enum HarborReceiverTitle {
                 found = try? await PlaybackBuilder.request(meta: meta, video: video, pick: pick, ranked: ranked, subtitles: subtitles, automatic: true)
             }
         }
-        guard var found else { return .failure(Reason(message: "No source for “\(title)” could be started on this iPhone.")) }
+        guard var found else { return .failure(Reason(message: "No source for “\(title)” could be started on this \(CastHere.name).")) }
         guard ProfileStore.shared.activeID == profile else { return .failure(Reason(message: "The profile changed.")) }
         if let position { found.resumeAt = position }
         return .success(found)

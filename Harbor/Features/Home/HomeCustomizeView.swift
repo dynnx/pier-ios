@@ -5,13 +5,63 @@ struct HomeCustomizeView: View {
     @State private var slots: [HomeRailsStore.Slot] = []
     @State private var renaming: HomeRailsStore.Slot?
     @State private var name = ""
+    @State private var isChoosingBanner = false
+    @State private var isAddingSource = false
+    /// A copy of the normal Home that was just made into tiles. Left as it is, it is no change at all.
+    @State private var fresh: [HomeTile]?
     @Bindable private var settings = AppSettings.shared
     private var store: HomeRailsStore { .shared }
 
     var body: some View {
+        // Not a Group: that would call `onDisappear` when one list takes the other's place.
+        ZStack {
+            if store.usesTiles {
+                HomeTilesEditor(useNormal: { withAnimation(.harbor()) { fresh = nil; store.tilesOn = false } }, startsAdding: fresh != nil)
+            } else { normal }
+        }
+        .navigationTitle("Customize Home").navigationBarTitleDisplayMode(.inline)
+        .onDisappear {
+            guard !isChoosingBanner, let copy = fresh else { return }
+            fresh = nil
+            if store.usesTiles, store.tiles == copy { store.tilesOn = false; store.tiles = [] }
+        }
+    }
+
+    private func useTiles() {
+        Haptics.tap()
+        withAnimation(.harbor()) {
+            if store.tiles.isEmpty {
+                let copy = HomeTileEdits.copyOfHome()
+                fresh = copy
+                store.tiles = copy
+            }
+            store.tilesOn = true
+        }
+    }
+
+    private var normal: some View {
         List {
+            if store.canUseTiles {
+                Section {
+                    Button(store.tiles.isEmpty ? "Build your own Home" : "Use your own Home", action: useTiles)
+                } footer: {
+                    Text(store.tiles.isEmpty ? "Starts from what is on Home now. Every part becomes a tile you can move, resize or swap." : "Your \(store.tiles.count) tiles are saved.")
+                }
+                .harborRows()
+            }
             Section {
                 line("Banner", isOn: store.showBanner) { store.showBanner.toggle() }
+                if store.showBanner, !store.classicHome {
+                    Button { isChoosingBanner = true } label: {
+                        HStack(spacing: 8) {
+                            Text("Banner shows").foregroundStyle(Color.ink)
+                            Spacer(minLength: 8)
+                            Text(HomeBannerView.current).foregroundStyle(Color.inkMuted).lineLimit(1)
+                            Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.inkSubtle)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                }
                 line("Continue watching", isOn: settings.showContinueWatching) { settings.showContinueWatching.toggle() }
             } header: {
                 SettingsHeader("Always at the top")
@@ -34,6 +84,20 @@ struct HomeCustomizeView: View {
                      : "Drag a row to move it, tap the eye to hide it or bring it back.")
             }
             .harborRows()
+            if !store.classicHome {
+                Section {
+                    Button("Add Source") { isAddingSource = true }
+                    let lists = ListsStore.shared.lists.filter { !store.listRows.contains($0.id) }
+                    if !lists.isEmpty {
+                        Menu("Add a list") {
+                            ForEach(lists) { list in Button(list.name) { store.listRows.append(list.id); reload() } }
+                        }
+                    }
+                } footer: {
+                    Text("A source is a row from a link or pasted JSON.")
+                }
+                .harborRows()
+            }
             Section {
                 Button("Put everything back") {
                     Haptics.tap()
@@ -42,17 +106,22 @@ struct HomeCustomizeView: View {
                         store.showChristmas = true
                         store.showNewEpisodes = false
                         settings.showContinueWatching = true
+                        store.bannerRow = nil
+                        store.feed = .trending
                         reload()
                     }
                 }
-                .disabled(store.layout == .init() && settings.showContinueWatching && FestiveStore.shared.home)
+                .disabled(store.layout == .init() && settings.showContinueWatching && FestiveStore.shared.home && store.bannerRow == nil && store.feed == .trending)
             }
             .harborRows()
         }
         .harborList()
         .environment(\.editMode, .constant(.active))
-        .navigationTitle("Customize Home").navigationBarTitleDisplayMode(.inline)
         .onAppear(perform: reload)
+        .navigationDestination(isPresented: $isChoosingBanner) { HomeBannerView() }
+        .sheet(isPresented: $isAddingSource) {
+            NavigationStack { HomeAddSourceView { _ in reload() } }.presentationBackground(Color.canvas)
+        }
         .alert("Rename row", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             TextField("Name", text: $name)
             Button("Save") { rename() }
@@ -79,7 +148,14 @@ struct HomeCustomizeView: View {
         Menu {
             Button { name = title(slot); renaming = slot } label: { Label("Rename", systemImage: "pencil") }
             if case .row(let row) = slot {
-                Button { number(row) } label: { Label(row.style == .rank ? "Show without numbers" : "Number as a Top 10", systemImage: "list.number") }
+                if store.source(row.id) == nil { Button { number(row) } label: { Label(row.style == .rank ? "Show without numbers" : "Number as a Top 10", systemImage: "list.number") } }
+                if let source = store.source(row.id) {
+                    Button(role: .destructive) { HomeTilesEditor.remove(source); reload() } label: { Label("Remove", systemImage: "trash") }
+                } else if row.id.hasPrefix(HomeRailsStore.listPrefix) {
+                    Button(role: .destructive) {
+                        withAnimation(.harbor()) { store.listRows.removeAll { HomeRailsStore.listPrefix + $0 == row.id }; reload() }
+                    } label: { Label("Remove", systemImage: "trash") }
+                }
             }
         } label: {
             Image(systemName: "ellipsis").font(.system(size: 17)).foregroundStyle(Color.inkMuted).frame(width: 44, height: 44).contentShape(Rectangle())
@@ -158,6 +234,7 @@ struct NewEpisodesRail: View {
     var isComing = false
     private var calendar: CalendarModel { .shared }
     private var rails: HomeRailsStore { .shared }
+    @Environment(\.homeRowName) private var rowName
 
     var body: some View {
         let library = LibraryStore.shared
@@ -174,7 +251,7 @@ struct NewEpisodesRail: View {
                 StudioEpisodeRails(fresh: isComing ? [] : Array(items.prefix(20)), coming: isComing ? coming(now) : [])
             } else if !items.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
-                    SectionHeader(title: rails.title(.newEpisodes))
+                    SectionHeader(title: rowName ?? rails.title(.newEpisodes))
                     ScrollView(.horizontal, showsIndicators: false) {
                         LazyHStack(alignment: .top, spacing: Spacing.rail) {
                             ForEach(items.prefix(20)) { e in
@@ -212,12 +289,13 @@ private struct StudioEpisodeRails: View {
     let fresh: [CalendarModel.Episode]
     let coming: [CalendarModel.Episode]
     private var rails: HomeRailsStore { .shared }
+    @Environment(\.homeRowName) private var rowName
 
     var body: some View {
         if !fresh.isEmpty || !coming.isEmpty {
             VStack(alignment: .leading, spacing: Spacing.section) {
-                if !fresh.isEmpty { rail(rails.title(.newEpisodes), fresh, wide: true) }
-                if !coming.isEmpty { rail(rails.title(.comingUp), coming, wide: false) }
+                if !fresh.isEmpty { rail(rowName ?? rails.title(.newEpisodes), fresh, wide: true) }
+                if !coming.isEmpty { rail(rowName ?? rails.title(.comingUp), coming, wide: false) }
             }
         }
     }

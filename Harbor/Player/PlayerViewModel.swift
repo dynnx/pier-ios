@@ -127,7 +127,13 @@ final class PlayerViewModel {
     var isLocked = false
     var rotationLocked = false
     var panel: Panel?
+    /// The torrent picked in the list of sources that waits for an OK, and why debrid didn't play it.
+    var asking: (source: String, because: String?)?
     var picture = PlayerPicture.saved
+    /// The upscaling picked in the player. Goes back to what Settings says with another title.
+    var anime4K = Anime4K.Choice.automatic
+    @ObservationIgnored var shaderFiles: [String] = []
+    @ObservationIgnored var shaderOptions = ""
     var deinterlace = false
     var isScrubbing = false
     var scrubPosition = 0.0
@@ -146,6 +152,8 @@ final class PlayerViewModel {
     var abLoopB: Double?
     @ObservationIgnored var didApplySecondaryDefault = false
     @ObservationIgnored var triedSourceIDs: Set<String> = []
+    /// Why what was playing is gone, while another source is looked for.
+    @ObservationIgnored var sourceDied: String?
     @ObservationIgnored var stallTask: Task<Void, Never>?
     var stats: [PlayerStat] = []
 
@@ -346,7 +354,11 @@ final class PlayerViewModel {
         surfaceLayer = engine.layer
         engine.onEvent = { [weak self] event in self?.handle(event) }
         setUpPiP()
-        if !picture.isNeutral { engine.apply(picture, sharpnessChanged: picture.sharpness > 0) }
+        if !picture.isNeutral { engine.apply(picture) }
+        updateShaders()
+        #if DEBUG
+        if UserDefaults.standard.bool(forKey: "debugMuted") { engine.set("mute", true) }
+        #endif
         if subtitlePosition < 100 { engine.set("sub-pos", subtitlePosition) }
         if let mode = AspectMode(rawValue: settings.defaultAspect), mode != .fit { setAspect(mode) }
         updateSubling()
@@ -388,6 +400,7 @@ final class PlayerViewModel {
         closed = true
         openTask?.cancel()
         soundSync.stop()
+        TorrentEngine.shared.playerClosed(currentURL)
         if started { reportEnded(finished: isFinished) }
         for task in [hideTask, hudTask, feedbackTask, toastTask, sleepTask, statsTask, upNextTask,
                      segmentTask, sourceTask, retryTask, subtitleLoadTask, laterSourcesTask] { task?.cancel() }
@@ -417,6 +430,7 @@ final class PlayerViewModel {
     /// The video layer changed size (rotation, split view).
     func surfaceResized() {
         engine?.outputSizeChanged(displayAspect: videoAspect)
+        updateShaders()
     }
 
     func enteredBackground() {
@@ -464,9 +478,12 @@ final class PlayerViewModel {
     /// Starts (or restarts) loading a URL and puts the UI back into its loading state.
     func beginLoad(url: URL, headers: [String: String], start: Double?, paused: Bool = false) {
         retryTask?.cancel()
+        if YouTubeVideo.id(ofPage: url) != nil { return goOnInYouTube(url, start: start) }
         currentURL = url
         currentHeaders = headers
+        TorrentEngine.shared.playerOpens(url, keeping: pendingSwitch?.url)
         phase = .loading
+        sourceDied = nil
         isReady = false
         hasEnded = false
         isBuffering = false
@@ -514,6 +531,7 @@ final class PlayerViewModel {
         phase = .playing
         pendingSwitch = nil
         reconnectAttempt = 0
+        if let notice = DebridStore.shared.takeNotice() { showToast(notice, for: 5) }
         lastProgressReport = Date()
         // A resume point past the end (a shorter cut of the same title) would finish instantly.
         if let start = requestedStart, duration > 0, start >= duration - 2 { seek(to: 0) }
@@ -590,6 +608,7 @@ final class PlayerViewModel {
         case "video-params/w":
             videoSize.width = CGFloat(value.int ?? 0)
             updatePiPShape()
+            if videoSize.width > 0 { updateShaders() }
         case "video-params/h":
             videoSize.height = CGFloat(value.int ?? 0)
             updatePiPShape()

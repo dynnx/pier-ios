@@ -168,6 +168,7 @@ final class MangaScript: @unchecked Sendable {
         req.setValue(MangaDexClient.isPage(url) ? TrackerHTTP.userAgent : Self.userAgent, forHTTPHeaderField: "User-Agent")
         for (k, v) in o.headers { req.setValue(v, forHTTPHeaderField: k) }
         if let body = o.body, o.method != "GET", o.method != "HEAD" { req.httpBody = o.base64 ? Data(base64Encoded: body) : Data(body.utf8) }
+        if let ticket = SiteChecks.shared.ticket(for: url) { ForeignWeb.show(ticket, on: &req, keptBy: session.configuration.httpCookieStorage) }
         let guardian = RedirectPolicy(mode: o.redirect)
         let task = Task { [weak self, session] in
             do {
@@ -178,6 +179,7 @@ final class MangaScript: @unchecked Sendable {
                     (data, response) = try await session.data(for: req, delegate: guardian)
                 }
                 guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+                if let refusal = SiteChecks.shared.refusal(http) { throw MangaScriptError(message: refusal) }
                 if o.redirect == "error", (300..<400).contains(http.statusCode) { throw MangaScriptError(message: "unexpected redirect") }
                 let body = data
                 self?.queue.async { self?.deliver(id, body, http, req) }

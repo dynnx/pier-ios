@@ -72,7 +72,7 @@ struct SuwayomiProbe {
         switch reason {
         case .auth: "The server rejected the username or password."
         case .notFound: "No Suwayomi API was found at that address."
-        case .unreachable: "Could not reach the server. Check the address and that your phone can see it."
+        case .unreachable: "Could not reach the server. Check the address and that this \(CastHere.name) can see it."
         case .unsupported: "That address answered, but not like a Suwayomi server."
         case nil: ok ? "Connected" : "Could not connect."
         }

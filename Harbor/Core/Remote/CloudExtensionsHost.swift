@@ -24,7 +24,7 @@ struct ExtensionHost: CloudExtensionHost {
         }
         let store = foreign
         let (found, list) = try await ForeignAddons.formats.sent(entry.url, format: entry.format, id: entry.id, web: ForeignAddons.webForLinks)
-        guard ParentalStore.shared.allowsAdult || !found.nsfw else { throw ForeignError(message: "Adult extensions are hidden on this iPhone.") }
+        guard ParentalStore.shared.allowsAdult || !found.nsfw else { throw ForeignError(message: "Adult extensions are hidden on this \(CastHere.name).") }
         try await store.add(found, from: list)
     }
     func remove(_ entry: CloudExtensions.Entry) {

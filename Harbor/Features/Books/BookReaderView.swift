@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 import WebKit
 
@@ -27,6 +28,7 @@ struct BookReaderView: View {
     @State private var chrome = true
     @State private var showsContents = false
     @State private var showsLook = false
+    @State private var showsVoices = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
     private let store = BookStore.shared
@@ -70,9 +72,14 @@ struct BookReaderView: View {
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = false
             PlayerOrientation.readerClosed()
+            model.narrator.stop()
             model.close()
         }
-        .onChange(of: phase) { if phase == .background { model.close() } }
+        .onChange(of: phase) {
+            if phase == .background { model.close() }
+            if phase == .active { model.cameBack() }
+        }
+        .sheet(isPresented: $showsVoices) { BookVoiceSheet(narrator: model.narrator).presentationDetents([.medium, .large]) }
         .sheet(isPresented: $showsContents) { contents }
         .sheet(isPresented: $showsLook) { BookLookSheet().presentationDetents([.medium]) }
     }
@@ -102,6 +109,10 @@ struct BookReaderView: View {
             }
             .frame(maxWidth: .infinity)
             .accessibilityElement(children: .combine)
+            button("headphones", "Read aloud") { if model.narrator.isActive { model.stopReading() } else { model.readAloud() } }
+                .disabled(model.text == nil || model.isLoading)
+                .opacity(model.narrator.isActive ? 0.45 : 1)
+                .accessibilityValue(model.narrator.isActive ? "On" : "")
             button("textformat.size", "Text size and colours") { showsLook = true }
             button("list.bullet", "Contents") { showsContents = true }.disabled(model.text == nil)
         }
@@ -112,6 +123,71 @@ struct BookReaderView: View {
     }
 
     private var bottom: some View {
+        VStack(spacing: 0) {
+            if model.narrator.isActive { voiceBar }
+            turning
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background { page.opacity(0.94).ignoresSafeArea(edges: .bottom) }
+        .overlay(alignment: .top) { text.opacity(Studio.on ? 0 : 0.1).frame(height: 1) }
+        .transition(.move(edge: .bottom).combined(with: .opacity))
+    }
+
+    /// The voice: play, one sentence back or on, speed, sleep timer, which voice.
+    private var voiceBar: some View {
+        let n = model.narrator
+        return VStack(spacing: 2) {
+            if let note = n.note { Text(note).font(.footnote).multilineTextAlignment(.center).padding(.top, 6) }
+            else if !model.isFollowing {
+                Button("Back to the line being read") { Haptics.tap(); model.backToVoice() }.font(.footnote.weight(.medium)).frame(minHeight: 36)
+            }
+            HStack(spacing: 0) {
+                Menu {
+                    Picker("Speed", selection: Binding(get: { n.speed }, set: { n.speed = $0 })) {
+                        ForEach(BookNarrator.speeds, id: \.self) { Text(Self.speed($0)).tag($0) }
+                    }
+                } label: { Text(Self.speed(n.speed)).font(.system(size: 15, weight: .medium).monospacedDigit()).frame(maxWidth: .infinity, minHeight: 48).contentShape(Rectangle()) }
+                .accessibilityLabel("Speed, \(Self.speed(n.speed))")
+                voiceButton("backward.end.fill", "Previous sentence", 17) { n.previousLine() }
+                Button { Haptics.tap(); n.toggle() } label: {
+                    Group {
+                        if n.isLoading { ProgressView().tint(text) } else { Image(systemName: n.isPlaying ? "pause.fill" : "play.fill").font(.system(size: 26, weight: .semibold)) }
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 48).contentShape(Rectangle())
+                }
+                .accessibilityLabel(n.isPlaying ? "Pause" : "Play")
+                voiceButton("forward.end.fill", "Next sentence", 17) { n.nextLine() }
+                Menu {
+                    ForEach([10, 20, 30, 45, 60], id: \.self) { m in Button("\(m) minutes") { n.setSleep(minutes: m) } }
+                    Button("End of the chapter") { n.sleepAtChapterEnd() }
+                    if n.sleep != nil { Button("Turn off", role: .destructive) { n.setSleep(minutes: nil) } }
+                } label: {
+                    VStack(spacing: 2) {
+                        Image(systemName: n.sleep == nil ? "moon" : "moon.fill").font(.system(size: 16, weight: .medium))
+                        if let s = n.sleep { Text(Self.sleep(s)).font(.caption2.monospacedDigit()) }
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 48).contentShape(Rectangle())
+                }
+                .accessibilityLabel("Sleep timer\(n.sleep.map { ", " + Self.sleep($0) } ?? "")")
+                voiceButton("person.wave.2", "Voice", 16) { showsVoices = true }
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func voiceButton(_ symbol: String, _ label: String, _ size: CGFloat, action: @escaping () -> Void) -> some View {
+        Button { Haptics.tap(); action() } label: {
+            Image(systemName: symbol).font(.system(size: size, weight: .medium)).frame(maxWidth: .infinity, minHeight: 48).contentShape(Rectangle())
+        }
+        .accessibilityLabel(label)
+    }
+    private static func speed(_ s: Double) -> String { s.formatted(.number.precision(.fractionLength(0...2))) + "×" }
+    private static func sleep(_ s: BookNarrator.Sleep) -> String {
+        switch s { case .chapterEnd: "Chapter"; case .at(let d): d.formatted(date: .omitted, time: .shortened) }
+    }
+
+    private var turning: some View {
         HStack(spacing: 4) {
             button("chevron.left", "Previous chapter") { model.previous() }.disabled(model.part == 0)
             VStack(spacing: 6) {
@@ -122,11 +198,6 @@ struct BookReaderView: View {
             .accessibilityLabel("Read \(Int((model.overall * 100).rounded())) percent")
             button("chevron.right", "Next chapter") { model.next() }.disabled(model.part + 1 >= model.parts)
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
-        .background { page.opacity(0.94).ignoresSafeArea(edges: .bottom) }
-        .overlay(alignment: .top) { text.opacity(Studio.on ? 0 : 0.1).frame(height: 1) }
-        .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 
     /// A thin line in the page's own ink, so it shows on white paper too.
@@ -209,6 +280,57 @@ private struct BookLookSheet: View {
         .presentationBackground(Color.canvas)
         .presentationDragIndicator(.visible)
         .environment(\.colorScheme, .dark)
+    }
+}
+
+/// Which voice reads, for the language the book is in.
+private struct BookVoiceSheet: View {
+    let narrator: BookNarrator
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        let own = BookNarrator.voices(narrator.language)
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(own, id: \.identifier) { row($0) }
+                } footer: {
+                    Text("Better voices can be downloaded in the Settings app, under Accessibility, Read & Speak, Voices. They then show up here.")
+                }
+                .harborRows()
+                Section {
+                    NavigationLink("Other languages") {
+                        List(BookNarrator.voices(nil).filter { v in !own.contains { $0.identifier == v.identifier } }.sorted { Self.language($0) < Self.language($1) }, id: \.identifier) { row($0).harborRows() }
+                            .harborList().navigationTitle("Other languages")
+                    }
+                }
+                .harborRows()
+            }
+            .harborList()
+            .navigationTitle("Voice")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
+        }
+        .presentationBackground(Color.canvas)
+        .environment(\.colorScheme, .dark)
+    }
+
+    private static func language(_ v: AVSpeechSynthesisVoice) -> String { Locale.current.localizedString(forIdentifier: v.language) ?? v.language }
+
+    private func row(_ v: AVSpeechSynthesisVoice) -> some View {
+        let on = v.identifier == narrator.voice?.identifier
+        return Button { Haptics.select(); narrator.use(v) } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(v.name).foregroundStyle(Color.ink)
+                    Text([Self.language(v), v.quality == .premium ? "Premium" : v.quality == .enhanced ? "Enhanced" : nil].compactMap { $0 }.joined(separator: ", ")).font(.footnote).foregroundStyle(Color.inkSubtle)
+                }
+                Spacer(minLength: 8)
+                if on { Image(systemName: "checkmark").foregroundStyle(Color.accent) }
+            }
+            .contentShape(Rectangle())
+        }
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 

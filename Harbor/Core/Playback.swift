@@ -27,8 +27,8 @@ struct PlaybackSource: Identifiable {
     var title: String           // "4K · DV · HEVC"
     var detail: String          // "Torrentio · 14.2 GB · RD+"
     var isCurrent: Bool = false
-    /// Resolves to a playable URL + request headers (may hit the network).
-    var resolve: () async throws -> (url: URL, headers: [String: String])
+    /// Resolves to a playable URL + request headers (may hit the network). True when somebody picked this very source.
+    var resolve: (_ byHand: Bool) async throws -> (url: URL, headers: [String: String])
 }
 
 struct PlaybackRequest: Identifiable {
@@ -106,8 +106,8 @@ final class PlayerPresenter {
         guard let shown = current else { lastFailed = false; current = request; return }
         if automatic { return }
         lastFailed = false
-        // Live TV and films are set up differently, so one can't go on as the other.
-        guard let player = PlayerViewModel.current, !player.closed, player.isLive == request.isLive else {
+        // Live TV and films are set up differently, so one can't go on as the other. Nor can YouTube's player.
+        guard request.youTubeID == nil, let player = PlayerViewModel.current, !player.closed, player.isLive == request.isLive else {
             current = request
             return
         }

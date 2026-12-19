@@ -48,7 +48,7 @@ struct MangaRecommendedCard: View {
             .padding(16)
             .background(Studio.on ? Color.surface : Color.elevated, in: RoundedRectangle(cornerRadius: Studio.on ? 12 : 20, style: .continuous))
             .padding(.horizontal, Spacing.page)
-            .sheet(isPresented: $showChoices) { MangaExtensionsSheet().presentationBackground(Color.canvas) }
+            .sheet(isPresented: $showChoices) { MangaExtensionsSheet(kinds: [.manga, .comics]).presentationBackground(Color.canvas) }
         }
     }
 

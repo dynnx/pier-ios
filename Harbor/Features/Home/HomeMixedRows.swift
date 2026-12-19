@@ -58,7 +58,7 @@ extension MetaItem {
 extension Studio {
     /// Scores on Home's posters.
     @MainActor static var cardLabels: Bool { !on || AppSettings.shared.studioCardLabels }
-    static let homeGap: CGFloat = 14
+    static let homeGap = Spacing.rail
     static let homeRadius: CGFloat = 10
 }
 
@@ -179,7 +179,7 @@ private struct HomeTitleMark: View {
 // MARK: - Cards
 
 /// A wide picture with the title's logo in its corner, a line along the bottom edge for how far it was watched, and at most
-/// one quiet line under it.
+/// one quiet line under it. Given a `title`, the picture stays bare and the name goes under it.
 struct HomeArtCard: View {
     let meta: MetaItem
     var picture: URL? = nil
@@ -187,14 +187,16 @@ struct HomeArtCard: View {
     var line: String? = nil
     var size = CGSize(width: 270, height: 152)
     var marked = true
+    var title: String? = nil
 
     var body: some View {
         let image = picture ?? meta.widePictureURL
+        let marked = marked && title == nil
         VStack(alignment: .leading, spacing: 8) {
             Color.surface
                 .overlay {
                     RemoteImage(url: image ?? meta.posterURL, maxPoints: 420) {
-                        image == nil ? AnyView(Color.elevated) : AnyView(RemoteImage(url: meta.posterURL, maxPoints: 420))
+                        image == nil ? AnyView(blank) : AnyView(RemoteImage(url: meta.posterURL, maxPoints: 420) { blank })
                     }
                 }
                 .overlay {
@@ -213,12 +215,18 @@ struct HomeArtCard: View {
                 }
                 .frame(width: size.width, height: size.height)
                 .clipShape(RoundedRectangle(cornerRadius: Studio.homeRadius, style: .continuous))
-            if let line {
+            if let title {
+                StudioCardText(title: title, detail: line).frame(width: size.width)
+            } else if let line {
                 Text(line).font(.studio(Studio.metaSize)).monospacedDigit().foregroundStyle(Color.inkMuted).lineLimit(1)
                     .frame(width: size.width, alignment: .leading)
             }
         }
         .contentShape(Rectangle())
+    }
+
+    @ViewBuilder private var blank: some View {
+        if let title { HomeBlankCover(name: title, waits: (picture ?? meta.widePictureURL ?? meta.posterURL) != nil) } else { Color.elevated }
     }
 
     private func bar(_ fraction: Double) -> some View {
@@ -229,11 +237,49 @@ struct HomeArtCard: View {
     }
 }
 
+/// The cover of something without a picture, such as a video file: its first letter, large, on a colour of its own.
+private struct HomeBlankCover: View {
+    let name: String
+    /// A picture may still come, so the plain grey stays a moment first.
+    let waits: Bool
+    @State private var isShown = false
+
+    var body: some View {
+        // Always the same colour for the same name.
+        let hue = Double(name.unicodeScalars.reduce(7) { ($0 &* 31 &+ Int($1.value)) & 0xFFFF } % 360) / 360
+        ZStack {
+            Color.elevated
+            if isShown || !waits {
+                LinearGradient(colors: [Color(hue: hue, saturation: 0.42, brightness: 0.40), Color(hue: hue, saturation: 0.50, brightness: 0.17)],
+                               startPoint: .topLeading, endPoint: .bottomTrailing)
+                    .overlay(alignment: .bottomTrailing) {
+                        Text(name.first { $0.isLetter || $0.isNumber }.map { String($0).uppercased() } ?? "")
+                            .font(.system(size: 190, weight: .bold)).foregroundStyle(.white.opacity(0.13))
+                            .fixedSize().offset(x: -12, y: 48)
+                    }
+                    .transition(.opacity)
+            }
+        }
+        .clipped()
+        .accessibilityHidden(true)
+        .task {
+            guard waits else { return }
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled else { return }
+            withAnimation(.studioBase) { isShown = true }
+        }
+    }
+}
+
 /// A poster, with its name under it in a plain row.
 struct HomePoster: View {
     let meta: MetaItem
     var isNamed = false
-    var size = CGSize(width: 118, height: 177)
+    /// The usual poster of a row when nobody says.
+    var fixedSize: CGSize? = nil
+    @Environment(\.posterWidth) private var posterWidth
+
+    private var size: CGSize { fixedSize ?? CGSize(width: posterWidth, height: posterWidth * 1.5) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -292,6 +338,22 @@ struct HomeMixedRail: View {
             case .episodes: episodes
             case .days: days
             case .posters: HomePosterStrip(metas: row.metas)
+            case .wide: wide
+            }
+        }
+    }
+
+    /// Every title on a wide picture. One without stays a poster's crop.
+    private var wide: some View {
+        HomeStrip {
+            ForEach(Array(row.metas.enumerated()), id: \.element.id) { index, meta in
+                HomeLink(meta: meta) {
+                    HomeArtCard(meta: meta, picture: meta.widePictureURL)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(meta.name)
+                        .accessibilityAddTraits(.isButton)
+                }
+                .studioRise(index)
             }
         }
     }
@@ -321,7 +383,7 @@ struct HomeMixedRail: View {
                             .accessibilityLabel(meta.name)
                             .accessibilityAddTraits(.isButton)
                     } else {
-                        HomePoster(meta: meta, size: CGSize(width: 109, height: 163))
+                        HomePoster(meta: meta, fixedSize: CGSize(width: 109, height: 163))
                     }
                 }
                 .studioRise(index)
@@ -376,7 +438,7 @@ struct HomeRankStrip: View {
         HomeStrip {
             ForEach(Array(metas.prefix(10).enumerated()), id: \.element.id) { index, meta in
                 HomeLink(meta: meta) {
-                    HomePoster(meta: meta, size: CGSize(width: 134, height: 201))
+                    HomePoster(meta: meta, fixedSize: CGSize(width: 134, height: 201))
                         .padding(.leading, index == 9 ? 96 : 58)
                         .background(alignment: .topLeading) {
                             Text("\(index + 1)")
@@ -555,14 +617,16 @@ struct HomeWideSkeleton: View {
 /// A row that is still on its way, in the size it will have.
 struct HomeRowSkeleton: View {
     let style: HomeRow.Style
+    @Environment(\.posterWidth) private var posterWidth
 
     var body: some View {
         let card: CGSize = switch style {
-        case .posters: CGSize(width: 118, height: 177)
+        case .posters: CGSize(width: posterWidth, height: posterWidth * 1.5)
         case .led: CGSize(width: 109, height: 163)
         case .rank: CGSize(width: 134, height: 201)
         case .episodes: CGSize(width: 236, height: 133)
         case .days: CGSize(width: 78, height: 117)
+        case .wide: CGSize(width: 270, height: 152)
         }
         VStack(alignment: .leading, spacing: Studio.headerGap) {
             Skeleton(radius: 5).frame(width: 150, height: 20).padding(.horizontal, Spacing.page)
@@ -585,13 +649,14 @@ struct HomeRowSkeleton: View {
 /// The Christmas films over one wide picture that fades into the page.
 struct HomeChristmasRow: View {
     private let sceneHeight: CGFloat = 300
+    @Environment(\.homeRowName) private var rowName
     @State private var width: CGFloat = 0
     private static let scene = URL(string: "https://images.metahub.space/background/medium/tt0338348/img")
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(HomeRailsStore.shared.title(.christmas)).font(.studio(30, .semibold)).foregroundStyle(.white)
+                Text(rowName ?? HomeRailsStore.shared.title(.christmas)).font(.studio(30, .semibold)).foregroundStyle(.white)
                     .accessibilityAddTraits(.isHeader)
                 Text(countdown).font(.studio(Studio.labelSize)).foregroundStyle(.white.opacity(0.8))
             }
@@ -616,6 +681,7 @@ struct HomeChristmasRow: View {
                 .clipped()
                 .overlay { LinearGradient(colors: [.canvas.opacity(0.45), .canvas.opacity(0)], startPoint: .leading, endPoint: UnitPoint(x: 0.5, y: 0.5)) }
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+                .bleedsSideways()
                 .accessibilityHidden(true)
         }
     }

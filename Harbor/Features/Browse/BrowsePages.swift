@@ -617,3 +617,17 @@ private struct BrowseCuratedListView: View {
         items = entries.filter { seen.insert($0.imdb).inserted }
     }
 }
+
+/// The film series as a row on a Home made of tiles.
+struct HomeCollectionsRail: View {
+    var title = "Collections"
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Studio.on ? Studio.headerGap : 10) {
+            SectionHeader(title: title, destination: BrowseRoute.collections)
+            HomeStrip(gap: 12) {
+                ForEach(BrowseCollectionsCatalog.all.prefix(16)) { entry in FranchiseTile(entry: entry).frame(width: Studio.on ? 230 : 210) }
+            }
+        }
+    }
+}

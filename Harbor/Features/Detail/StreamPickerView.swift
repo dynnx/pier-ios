@@ -66,6 +66,10 @@ struct StreamPickerView: View {
     @State private var showRejected = false
     @State private var resolvingId: String?
     @State private var alert: String?
+    /// The torrent that waits for an OK: others in it see the device's address.
+    @State private var askingFor: ScoredStream?
+    /// Why debrid didn't play it.
+    @State private var askingBecause: String?
     /// Finding the best source and starting it, with the title's art instead of the list.
     @State private var isFinding: Bool
     @State private var findingStatus = "Finding the best source"
@@ -98,7 +102,7 @@ struct StreamPickerView: View {
     var body: some View {
         Group {
             if isFinding {
-                FindingSourceView(meta: route.meta, video: route.video, status: findingStatus,
+                FindingSourceView(meta: route.meta, video: route.video, status: TorrentEngine.shared.finding ?? findingStatus,
                                   choose: { showList() }, cancel: { dismiss() })
             } else {
                 ScrollView {
@@ -119,6 +123,11 @@ struct StreamPickerView: View {
             }
             Button("OK", role: .cancel) {}
         } message: { Text(alert ?? "") }
+        .alert("Play this torrent?", isPresented: Binding(get: { askingFor != nil }, set: { if !$0 { askingFor = nil } }),
+               presenting: askingFor) { stream in
+            Button("Play") { TorrentEngine.isAllowed = true; play(stream) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in Text([askingBecause, TorrentEngine.notice].compactMap { $0 }.joined(separator: "\n\n")) }
         .streamDownloadNotice($downloadNotice)
     }
 
@@ -414,6 +423,11 @@ struct StreamPickerView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.vertical, 6)
         }
+        if resolvingId != nil, let finding = TorrentEngine.shared.finding {
+            Text(finding).font(Studio.on ? .studio(Studio.labelSize) : .system(size: 14)).monospacedDigit()
+                .foregroundStyle(Color.inkMuted)
+                .padding(.vertical, 6)
+        }
     }
 
     // MARK: Playing the best source
@@ -431,6 +445,7 @@ struct StreamPickerView: View {
         if PlayerPresenter.shared.current != nil { didAutoPlay = true; return }
         let favorite = route.video == nil ? nil : PlaybackBuilder.favorite(of: route.meta.id)
         var tried: Set<String> = []
+        var trouble: String?
         while let pick = await model.autoPick(favorite: favorite, tried: tried) {
             tried.insert(pick.id)
             await model.waitForSubtitles()
@@ -444,12 +459,20 @@ struct StreamPickerView: View {
                 return
             } catch {
                 guard !Task.isCancelled else { return }
+                if case TorrentEngine.Problem.needsConsent(let reason) = error {
+                    guard isFinding else { return }
+                    showList()
+                    askingBecause = reason
+                    askingFor = pick
+                    return
+                }
+                if case DebridError.provider(let line) = error { trouble = line }
                 if !AppSettings.shared.tryNextSourceOnFail || tried.count >= 5 { break }
                 findingStatus = "Trying another source"
             }
         }
         guard !Task.isCancelled, isFinding else { return }
-        showList(because: model.autoPlayProblem(tried: tried.count))
+        showList(because: DebridStore.shared.takeNotice() ?? trouble ?? model.autoPlayProblem(tried: tried.count))
     }
 
     /// Goes back to where Play was pressed, unless the user was choosing from the list.
@@ -476,14 +499,21 @@ struct StreamPickerView: View {
             defer { resolvingId = nil }
             do {
                 let req = try await PlaybackBuilder.request(meta: route.meta, video: route.video, pick: s,
-                                                            ranked: model.ranked, subtitles: model.subtitles, startOver: startOver, from: model)
+                                                            ranked: model.ranked, subtitles: model.subtitles, byHand: true,
+                                                            startOver: startOver, from: model)
                 picked = s
                 problem = nil
                 PlayerPresenter.shared.play(req)
             } catch StreamResolveError.external(let url) {
                 openURL(url)
+            } catch TorrentEngine.Problem.needsConsent(let reason) {
+                askingBecause = reason
+                _ = DebridStore.shared.takeNotice()     // said in the question
+                askingFor = s
+            } catch is CancellationError {
             } catch {
                 Haptics.warn()
+                _ = DebridStore.shared.takeNotice()
                 alert = error.localizedDescription
             }
         }
@@ -503,7 +533,7 @@ struct StreamRow: View {
     var isResolving: Bool
     var action: () -> Void
 
-    private var playable: Bool { PlaybackBuilder.canPlay(stream.stream) || stream.stream.ytId != nil || stream.stream.externalUrl != nil }
+    private var playable: Bool { PlaybackBuilder.canTry(stream.stream) || stream.stream.ytId != nil || stream.stream.externalUrl != nil }
 
     private var tierTint: Color {
         switch stream.tier {

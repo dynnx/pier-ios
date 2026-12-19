@@ -328,6 +328,10 @@ private struct SourcesPanel: View {
                 vm.switchSource(source)
             }
             .disabled(vm.switchingSourceID != nil)
+            .alert("Play this torrent?", isPresented: Binding(get: { vm.asking?.source == source.id }, set: { if !$0 { vm.asking = nil } })) {
+                Button("Play") { TorrentEngine.isAllowed = true; vm.switchSource(source) }
+                Button("Cancel", role: .cancel) {}
+            } message: { Text([vm.asking?.because, TorrentEngine.notice].compactMap { $0 }.joined(separator: "\n\n")) }
         }
     }
 }

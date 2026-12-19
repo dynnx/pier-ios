@@ -36,9 +36,9 @@ final class ForeignAddons {
 
     // MARK: Running
 
-    nonisolated static let web = ForeignWeb()
-    nonisolated private static let novelWeb = ForeignWeb(limit: ForeignWeb.limit("lnreader"))
-    nonisolated private static let aidokuWeb = ForeignWeb(limit: ForeignWeb.limit("aidoku"))
+    nonisolated static let web = ForeignWeb(gate: SiteChecks.shared)
+    nonisolated private static let novelWeb = ForeignWeb(limit: ForeignWeb.limit("lnreader"), gate: SiteChecks.shared)
+    nonisolated private static let aidokuWeb = ForeignWeb(limit: ForeignWeb.limit("aidoku"), gate: SiteChecks.shared)
     nonisolated static func web(_ e: ForeignEntry) -> ForeignWeb { e.format == "lnreader" || e.format == "harbor-ebook" ? novelWeb : e.format == "aidoku" ? aidokuWeb : web }
     /// A link can lead straight to an Aidoku source, which is larger than a list.
     nonisolated static var webForLinks: ForeignWeb { aidokuWeb }
@@ -97,12 +97,15 @@ final class ForeignAddons {
     /// Downloads the extension's current code, checks that it runs here, and adds it or replaces the older copy.
     func add(_ listed: ForeignEntry, from list: String?) async throws {
         let (entry, code) = try await Self.formats.fetch(listed, web: Self.web(listed))
+        try await keep(entry, code: code, from: list)
+    }
+    func keep(_ entry: ForeignEntry, code: String, from list: String?) async throws {
         let old = addon(entry.key)
         var next = ForeignAddon(entry: entry, listUrl: list ?? old?.listUrl, fields: [], values: old?.values ?? [:], isOn: old?.isOn ?? true)
         next.fields = try await Self.formats.tryOut(next, code: code, secrets: old.map(secrets) ?? [:], web: Self.web(entry), reader: Self.reader)
         // Another person may be watching by now.
         guard Self.shared === self else { return }
-        guard (try? Data(code.utf8).write(to: Storage.url(codeFile(entry)), options: .atomic)) != nil else { throw ForeignError(message: "There isn't enough space on this iPhone.") }
+        guard (try? Data(code.utf8).write(to: Storage.url(codeFile(entry)), options: .atomic)) != nil else { throw ForeignError(message: "There isn't enough space on this \(CastHere.name).") }
         // A version can be published again with other code under the same number.
         running[next.id] = nil
         if let i = installed.firstIndex(where: { $0.id == next.id }) { installed[i] = next } else { installed.append(next) }

@@ -54,11 +54,14 @@ enum BookPaper {
         img { max-width: 100%; height: auto; display: block; margin: 1em auto; } a { color: \(p.link); text-decoration: none; }
         pre, code { white-space: pre-wrap; font-size: .88em; } table { border-collapse: collapse; max-width: 100%; display: block; overflow-x: auto; } td, th { padding: .3em .5em; border: 1px solid \(p.text)33; }
         blockquote { margin: 1em 0 1em 1em; padding-left: .8em; border-left: 2px solid \(p.text)33; } hr { border: 0; border-top: 1px solid \(p.text)33; margin: 2em 20%; }
+        ::highlight(\(ReadAloudPage.mark)) { background-color: \(p.link)\(p.isDark ? "4d" : "38"); }
         .harbor-next { margin-top: 3em; text-align: center; hyphens: none; }
         .harbor-next a { display: inline-block; padding: .7em 1.4em; border-radius: 99px; background: \(p.text)14; font: 600 16px -apple-system, sans-serif; }
-        </style></head><body>\(title.map { "<h1>\(BookHTML.escape($0))</h1>" } ?? "")\(body)\(next ? "<p class=\"harbor-next\"><a href=\"\(scheme)://go/next\">Next chapter</a></p>" : "")</body></html>
+        </style></head><body>\(heading(title))\(body)\(next ? "<p class=\"harbor-next\"><a href=\"\(scheme)://go/next\">Next chapter</a></p>" : "")</body></html>
         """
     }
+
+    static func heading(_ title: String?) -> String { title.map { "<h1>\(BookHTML.escape($0))</h1>" } ?? "" }
 
     /// A web view setup where a page can run nothing and keep nothing.
     @MainActor static func configuration(_ source: BookPaperSource) -> WKWebViewConfiguration {

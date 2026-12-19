@@ -24,9 +24,9 @@ actor ForeignMangaClient: MangaSourceClient {
     }
     private var web: ForeignWeb { ForeignAddons.web(entry) }
 
-    private func told<T>(_ work: () async throws -> T) async throws -> T {
+    private func told<T>(isNothing: (T) -> Bool = { _ in false }, _ work: () async throws -> T) async throws -> T {
         if await OfflineMode.shared.isOn { throw MangaDexError(message: "Pier is in offline mode.") }
-        do { return try await work() } catch let e as ForeignError {
+        do { return try await SiteCheckList.watch(name, isNothing: isNothing, work) } catch let e as ForeignError {
             throw e.message.hasPrefix(name) ? e : ForeignError(message: "\(name): \(e.message)", timedOut: e.timedOut, isOffline: e.isOffline)
         }
     }
@@ -60,16 +60,24 @@ actor ForeignMangaClient: MangaSourceClient {
         // A page that brings nothing new isn't the end: all of it may have been left out, so a few more are tried.
         for _ in 0..<3 {
             let at = held.from
-            let titles = try await told {
+            let titles = try await told(isNothing: \.isEmpty) {
                 query.isEmpty ? try await plugin.popular(offset: at, tag: tag, web: web) : try await plugin.search(query, offset: at, tag: tag, web: web)
             }
             // A Mangayomi source counts its own pages, which its script takes to be 48 titles long whatever came.
             held.from += entry.format == "mangayomi" ? 48 : titles.count
             let fresh = titles.compactMap { summary($0, filtered: filtered) }.filter { held.shown.insert($0.id).inserted }
             listings[listing] = held
+            if titles.isEmpty, offset == 0, tag == nil, found.isEmpty { try await askWhy(query) }
             if !fresh.isEmpty || titles.isEmpty { return fresh }
         }
         return []
+    }
+
+    /// A source that has never shown a title, not even a popular one, isn't short of matches: its website no longer
+    /// answers the way the extension expects.
+    private func askWhy(_ query: String) async throws {
+        if !query.isEmpty { guard let popular = try? await plugin.popular(offset: 0, tag: nil, web: web), popular.isEmpty else { return } }
+        throw ForeignError(message: "\(name) gives Pier nothing at all. Its website has probably changed since this extension was made, so try another source.")
     }
 
     // MARK: One title
@@ -88,7 +96,7 @@ actor ForeignMangaClient: MangaSourceClient {
 
     func chapters(_ id: String, refresh: Bool) async throws -> [MangaChapter] {
         guard let key = SuwayomiID.decodeManga(id)?.mangaId, let raw = SeanimeMangaClient.decode(key) else { return [] }
-        let listed = try await told { try await plugin.chapters(raw) }
+        let listed = try await told(isNothing: \.isEmpty) { try await plugin.chapters(raw) }
         var rows = listed.map { c in
             let title = c.title?.nilIfEmpty
             return MangaDexClient.MangaDexChapter(id: c.id, number: SeanimeMangaClient.number(c.chapter) ?? SeanimeMangaClient.number(title),
@@ -110,7 +118,7 @@ actor ForeignMangaClient: MangaSourceClient {
 
     func pageUrls(_ chapterId: String) async throws -> [String] {
         guard let c = SuwayomiID.decodeChapter(chapterId), let raw = SeanimeMangaClient.decode(c.key) else { return [] }
-        let pages = try await told { try await plugin.pages(raw, web: web) }
+        let pages = try await told(isNothing: \.isEmpty) { try await plugin.pages(raw, web: web) }
         guard !pages.isEmpty else { throw MangaDexError(message: "\(name) found no pages for this chapter.") }
         let plugin = plugin
         for p in pages {

@@ -1,6 +1,6 @@
 import SwiftUI
 
-// Home's top in the Studio look: what you are in the middle of first, then what is featured.
+// Home's top in the Studio look: what is featured. What you are in the middle of has its own row right under it.
 
 extension StudioHeroItem {
     /// What the person is in the middle of.
@@ -11,7 +11,7 @@ extension StudioHeroItem {
             guard let p = e.progress else { return nil }
             let place = p.season.flatMap { s in p.episode.map { "Season \(s), Episode \($0)" } }
             return StudioHeroItem(id: item.id, eyebrow: p.upNext ? "Up next" : "Continue watching", eyebrowDetail: place, title: e.name,
-                                  logo: e.meta.heroLogoURL, backdrop: e.backdropURL, line: p.episodeTitle,
+                                  logo: e.meta.heroLogoURL, backdrop: e.backdropURL, line: p.episodeTitle == e.name ? nil : p.episodeTitle,
                                   fraction: p.upNext ? nil : p.fraction, meta: e.meta, videoId: p.videoId)
         case .anilist(let e):
             return StudioHeroItem(id: item.id, eyebrow: "Up next", eyebrowDetail: "AniList", title: e.title,
@@ -59,13 +59,22 @@ struct StudioHomeHero: View {
     let featured: [MetaItem]
     let filter: HomeFilter
     let topInset: CGFloat
+    /// Whether what is being watched comes first. Only for a Home made of tiles, which may have no Continue watching row.
+    var resumes: Bool? = nil
+    var height: CGFloat = 388
+
+    /// A little lower on a smaller iPhone, so the first row under it ends above the tab bar.
+    static func height(on screen: CGFloat) -> CGFloat { min(388, max(318, (screen * 0.415).rounded())) }
 
     var body: some View {
-        let resume = filter == .all && AppSettings.shared.showContinueWatching
+        let resume = resumes == true
             ? ContinueItem.current().prefix(3).compactMap(StudioHeroItem.resume).filter { $0.backdrop != nil } : []
-        let seen = Set(resume.map(\.meta.id))
-        let items = resume + featured.filter { !seen.contains($0.id) }.prefix(resume.isEmpty ? 6 : 4).map { StudioHeroItem.featured($0) }
-        StudioHero(items: items, topInset: topInset) {
+        // The first cards of the row right under the banner aren't shown twice.
+        let below = resumes == nil && filter == .all && AppSettings.shared.showContinueWatching ? ContinueItem.current().prefix(3).map(\.meta.id) : []
+        let seen = Set(resume.map(\.meta.id) + below)
+        let fresh = featured.filter { !seen.contains($0.id) }
+        let items = resume + (fresh.isEmpty && resume.isEmpty ? featured : fresh).prefix(resume.isEmpty ? 6 : 4).map { StudioHeroItem.featured($0) }
+        StudioHero(items: items, topInset: topInset, compactHeight: height) {
             EmptyView()
         } actions: { item in
             StudioHomeActions(item: item)
@@ -120,6 +129,8 @@ private struct StudioHomeActions: View {
 
 /// The hero loading: the pills stay, the words are blocks.
 struct StudioHeroSkeleton: View {
+    var height: CGFloat = 388
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Spacer()
@@ -133,6 +144,6 @@ struct StudioHeroSkeleton: View {
             .padding(.top, 4)
         }
         .padding(.horizontal, Spacing.page)
-        .frame(height: 390)
+        .frame(height: height)
     }
 }

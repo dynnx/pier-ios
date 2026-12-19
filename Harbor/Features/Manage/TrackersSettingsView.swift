@@ -305,7 +305,7 @@ private struct TraktSettingsSection: View {
             if !store.isConnected {
                 Text(store.useOwnApp
                      ? "Use the redirect URI urn:ietf:wg:oauth:2.0:oob when creating the app. The ID and secret stay in this device's Keychain and are only sent to Trakt."
-                     : "Track what you watch, bring in your watchlist and get recommendations. You connect with a short code at trakt.tv; the sign-in is completed through Harbor's Trakt service, as in the desktop app.")
+                     : "Track what you watch, bring in your watchlist and get recommendations. You connect with a short code at trakt.tv; the sign-in is completed through the same Trakt service as the desktop app.")
             }
         }
         .harborRows()

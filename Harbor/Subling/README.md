@@ -55,8 +55,12 @@ Hooks elsewhere in Pier: `AppSettings.sublingEnabled`, `PlayerViewModel` (`subli
 
 ## Not carried over
 
-Card audio (cards get the picture and the line), the microphone (shadowing), Subling's keyboard
-shortcuts. No overlay on live TV, in picture in picture (mpv draws the subtitles there) or in multiview.
+Card audio (cards get the picture and the line), Subling's keyboard shortcuts. No overlay on live TV, in picture in picture (mpv draws the subtitles there) or in multiview.
+
+## Saying the line
+
+Shadowing and "Say it" in dictation record, listen and play in the app (`SublingVoice.swift`); `SublingSpeakScript.swift`
+puts those steps into Subling's page. `-sublingTake <sound file>` stands in for the microphone in the simulator.
 
 ## Debugging (debug builds)
 

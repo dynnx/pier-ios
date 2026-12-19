@@ -29,7 +29,7 @@ final class VideoSites {
     private func stateName(_ id: String) -> String { space.file("video-site-\(ForeignSite.fileName(id)).state") }
     private func save() { Storage.save(installed, to: space.file(Self.file)) }
     nonisolated private static func write(_ file: ForeignSite.File, to name: String) throws {
-        do { try JSONEncoder().encode(file).write(to: Storage.url(name), options: .atomic) } catch { throw ForeignError(message: "There isn't enough space on this iPhone.") }
+        do { try JSONEncoder().encode(file).write(to: Storage.url(name), options: .atomic) } catch { throw ForeignError(message: "There isn't enough space on this \(CastHere.name).") }
     }
 
     func runner(_ site: ForeignSite) -> ForeignSiteRunner {
@@ -100,10 +100,19 @@ final class VideoSites {
         r.subtitle = [video.item.person?.name, site.name].compactMap { $0 }.joined(separator: " · ")
         r.artwork = Self.picture(video.item.picture)
         r.isLive = first.isLive || video.item.isLive
-        r.sources = video.choices.map { c in PlaybackSource(id: c.id, title: c.label, detail: site.name, isCurrent: c == first) { (c.url, c.headers) } }
+        r.sources = video.choices.map { c in PlaybackSource(id: c.id, title: c.label, detail: site.name, isCurrent: c == first) { _ in (c.url, c.headers) } }
         for c in video.choices { if let sound = c.sound { r.sounds[c.url] = sound } }
         r.externalSubtitles = await subtitles(video, site)
         guard !Task.isCancelled, !isBlocked else { return }
+        PlayerPresenter.shared.play(r)
+    }
+
+    /// A YouTube video whose files the site's code can't get at plays in YouTube's own player.
+    func playYouTube(_ id: String, _ item: ForeignSiteItem, from site: ForeignSite) {
+        guard !isBlocked, let page = YouTubeVideo.page(id) else { return }
+        var r = PlaybackRequest(url: page, headers: [:], title: item.name)
+        r.subtitle = [item.person?.name, site.name].compactMap { $0 }.joined(separator: " · ")
+        r.artwork = Self.picture(item.picture)
         PlayerPresenter.shared.play(r)
     }
 

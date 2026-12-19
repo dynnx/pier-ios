@@ -46,7 +46,7 @@ struct OwnServersView: View {
         .confirmationDialog("Remove \(removing?.name ?? "server")?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
                             titleVisibility: .visible, presenting: removing) { s in
             Button("Remove", role: .destructive) { Haptics.tap(); withAnimation(.harbor()) { store.remove(s.id) } }
-        } message: { _ in Text("The sign-in is removed from this iPhone. Nothing on the server is changed.") }
+        } message: { _ in Text("The sign-in is removed from this \(CastHere.name). Nothing on the server is changed.") }
     }
 
     private func row(_ title: String, _ detail: String, _ symbol: String) -> some View {
@@ -126,7 +126,7 @@ struct OwnServerFormView: View {
                         SecureField("Password", text: $form.password).textContentType(.password)
                     }
                 } header: { SettingsPlainHeader(form.kind == .opds ? "Sign in (if the feed needs it)" : "Sign in") } footer: {
-                    Text(editing == nil ? "Kept in this iPhone's Keychain and only sent to this server." : "Leave the password or key empty to keep the one you have.")
+                    Text(editing == nil ? "Kept in this \(CastHere.name)'s Keychain and only sent to this server." : "Leave the password or key empty to keep the one you have.")
                 }
                 .harborRows()
 
@@ -154,7 +154,7 @@ struct OwnServerFormView: View {
             .onChange(of: form) { result = nil }
             .confirmationDialog("Remove this server?", isPresented: $asksRemove, titleVisibility: .visible) {
                 Button("Remove", role: .destructive) { if let editing { OwnServerStore.shared.remove(editing.id) }; dismiss() }
-            } message: { Text("The sign-in is removed from this iPhone. Nothing on the server is changed.") }
+            } message: { Text("The sign-in is removed from this \(CastHere.name). Nothing on the server is changed.") }
         }
         .onDisappear { working?.cancel() }
     }

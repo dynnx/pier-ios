@@ -15,7 +15,11 @@ final class MangaStore {
     static let continueLimit = 24
 
     /// Every source: MangaDex unless it was switched off, the installed extensions, then the user's own servers.
-    var servers: [MangaServer] { (usesMangaDex ? [MangaDexClient.server] : []) + MangaExtensionStore.shared.servers + ForeignAddons.shared.mangaServers + ownServers + OwnServerStore.shared.mangaServers }
+    var servers: [MangaServer] { (usesMangaDex ? [MangaDexClient.server] : []) + MangaExtensionStore.shared.servers + ForeignAddons.shared.mangaServers + ownServers + OwnServerStore.shared.mangaServers
+        + (usesFreeComics ? [FreeComicsSource.server] : []) }
+    /// The sources asked for manga, and those asked for comics. One that holds both is in each.
+    var mangaSources: [MangaServer] { servers.filter { Comics.shared.holds($0.id).fits(.manga) } }
+    var comicSources: [MangaServer] { servers.filter { Comics.shared.holds($0.id).fits(.comics) } }
     /// Suwayomi servers the user added.
     private(set) var ownServers: [MangaServer] = []
     var usesMangaDex: Bool {
@@ -24,19 +28,26 @@ final class MangaStore {
             if !servers.contains(where: { $0.id == activeServerId }) { activeServerId = servers.first?.id ?? "" }
         }
     }
+    /// The free comics library, which needs no setup.
+    var usesFreeComics: Bool {
+        didSet {
+            space.defaults.set(usesFreeComics, forKey: "manga.usesFreeComics")
+            if !servers.contains(where: { $0.id == activeServerId }) { activeServerId = servers.first?.id ?? "" }
+        }
+    }
     /// Titles read in another language than the usual one: manga id → language code.
     private(set) var titleLanguages: [String: String] = [:]
     var activeServerId: String {
         didSet { space.defaults.set(activeServerId, forKey: Self.activeKey) }
     }
-    private(set) var favorites: [MangaFavEntry] = []
+    private(set) var favorites: [MangaFavEntry] = [] { didSet { forgetNames() } }
     /// Layouts picked by hand, and ones worked out from a title's pages; by series.
     private(set) var layouts: [String: MangaReaderMode] = [:]
     private(set) var seenLayouts: [String: MangaReaderMode] = [:]
     /// Chapters finished per day, by `dayKey`.
     private(set) var readingLog: [String: Int] = ProfileSpace.current.defaults.dictionary(forKey: "manga.readingLog") as? [String: Int] ?? [:]
     /// Newest first.
-    private(set) var progress: [MangaProgressEntry] = []
+    private(set) var progress: [MangaProgressEntry] = [] { didSet { forgetNames() } }
     /// Pages marked to come back to, newest first.
     private(set) var bookmarks: [MangaBookmark] = []
     /// Manga id → chapter ids marked read on this device.
@@ -61,6 +72,7 @@ final class MangaStore {
     private init() {
         ownServers = Storage.load([MangaServer].self, from: ProfileSpace.current.file(Self.serversFile)) ?? []
         usesMangaDex = ProfileSpace.current.defaults.object(forKey: "manga.usesMangaDex") as? Bool ?? true
+        usesFreeComics = ProfileSpace.current.defaults.object(forKey: "manga.usesFreeComics") as? Bool ?? true
         titleLanguages = ProfileSpace.current.defaults.dictionary(forKey: "manga.titleLanguages") as? [String: String] ?? [:]
         func modes(_ key: String) -> [String: MangaReaderMode] {
             (ProfileSpace.current.defaults.dictionary(forKey: key) as? [String: String] ?? [:]).compactMapValues(MangaReaderMode.init)
@@ -86,6 +98,7 @@ final class MangaStore {
 
     func client(for serverId: String) -> (any MangaSourceClient)? {
         if serverId == MangaDexClient.serverId { return MangaDexClient.shared }
+        if serverId == FreeComicsSource.serverId { return FreeComicsSource.shared }
         if serverId.hasPrefix(MangaExtensionStore.prefix) { return MangaExtensionStore.shared.client(for: serverId) }
         if serverId.hasPrefix(ForeignAddons.mangaPrefix) { return ForeignAddons.shared.mangaClient(serverId) }
         if let c = clients[serverId] { return c }
@@ -98,7 +111,7 @@ final class MangaStore {
 
     /// The client that owns a title: its recorded server, else the active one.
     func client(owning manga: MangaSummary) -> (any MangaSourceClient)? {
-        if manga.serverId.hasPrefix(MangaExtensionStore.prefix) || manga.serverId.hasPrefix(ForeignAddons.mangaPrefix) { return client(for: manga.serverId) }   // its ids mean nothing elsewhere
+        if manga.serverId == FreeComicsSource.serverId || manga.serverId.hasPrefix(MangaExtensionStore.prefix) || manga.serverId.hasPrefix(ForeignAddons.mangaPrefix) { return client(for: manga.serverId) }   // its ids mean nothing elsewhere
         if TVMangaLink.needsSource(manga.id) { return nil }
         return client(for: manga.serverId) ?? activeServer.flatMap { client(for: $0.id) }
     }
@@ -127,6 +140,7 @@ final class MangaStore {
 
     func removeServer(_ id: String) {
         guard id != MangaDexClient.serverId else { usesMangaDex = false; return }
+        guard id != FreeComicsSource.serverId else { usesFreeComics = false; return }
         if id.hasPrefix(MangaExtensionStore.prefix) { MangaExtensionStore.shared.remove(String(id.dropFirst(MangaExtensionStore.prefix.count))); return }
         if id.hasPrefix(ForeignAddons.mangaPrefix) { ForeignAddons.shared.remove(String(id.dropFirst(ForeignAddons.mangaPrefix.count))); return }
         if OwnServerStore.shared.server(id) != nil { OwnServerStore.shared.remove(id); return }
@@ -199,10 +213,23 @@ final class MangaStore {
     /// A favourite stays one whichever source it is opened from.
     func isFavorite(_ id: String) -> Bool {
         guard !favorites.isEmpty else { return false }
-        if favorites.contains(where: { $0.id == id }) { return true }
-        let tracking = MangaTracking.shared, key = tracking.series(id)
-        return key != id && favorites.contains { tracking.series($0.id) == key }
+        let tracking = MangaTracking.shared
+        let names = favoriteNames ?? Set(favorites.flatMap { [$0.id, tracking.series($0.id)] })
+        favoriteNames = names
+        return names.contains(id) || names.contains(tracking.series(id))
     }
+    /// Where a series stands, in whichever sources it was read. Asked for every chapter of a list.
+    func progress(ofSeries series: String) -> [MangaProgressEntry] {
+        guard !progress.isEmpty else { return [] }
+        let all = progressBySeries ?? Dictionary(grouping: progress) { MangaTracking.shared.series($0.id) }
+        progressBySeries = all
+        return all[series] ?? []
+    }
+    /// A library brought from elsewhere can hold thousands of titles, so these are looked up, not searched.
+    @ObservationIgnored private var favoriteNames: Set<String>?
+    @ObservationIgnored private var progressBySeries: [String: [MangaProgressEntry]]?
+    /// Call when the lists, or what their titles are matched to, change.
+    func forgetNames() { (favoriteNames, progressBySeries) = (nil, nil) }
 
     /// Toggles a favourite and mirrors it into the Suwayomi server's own library, as desktop does.
     func toggleFavorite(_ manga: MangaSummary) {
@@ -266,6 +293,7 @@ final class MangaStore {
         progress.removeAll { $0.id == manga.id }
         progress.insert(entry, at: 0)
         mergeSources()
+        CloudSync.shared.changedLibrary()
         if completed {
             let isNew = !(readChapters[manga.id]?.contains(chapter.id) ?? false)
             setRead(manga.id, chapter.id, true, save: false)
@@ -312,21 +340,26 @@ final class MangaStore {
 
     /// Takes over what this phone and the Apple TV agreed on. Servers and lists hear nothing of it: the device it was
     /// read on has told them.
-    func adopt(progress newProgress: [MangaProgressEntry], favorites newFavorites: [MangaFavEntry], read: [(mangaId: String, chapterId: String)]) {
+    @discardableResult
+    func adopt(progress newProgress: [MangaProgressEntry], favorites newFavorites: [MangaFavEntry], read: [(mangaId: String, chapterId: String)]) -> Bool {
+        var isNew = false
         let newProgress = newProgress.sorted { $0.updatedAt > $1.updatedAt }, tracking = MangaTracking.shared
         if newProgress != progress {
             let kept = Set(newProgress.map { tracking.series($0.id) })
-            for gone in progress.map({ tracking.series($0.id) }) where !kept.contains(gone) { tracking.forgetCarried(gone) }
+            isNew = true
+            tracking.together { for gone in progress.map({ tracking.series($0.id) }) where !kept.contains(gone) { tracking.forgetCarried(gone) } }
             progress = newProgress
             mergeSources()
         }
         let newFavorites = newFavorites.sorted { $0.addedAt > $1.addedAt }
         if newFavorites != favorites {
+            isNew = true
             favorites = newFavorites
             Storage.save(favorites, to: space.file(Self.favoritesFile))
         }
         for r in read { setRead(r.mangaId, r.chapterId, true, save: false) }
         scheduleSave()
+        return isNew
     }
 
     func setRead(_ mangaId: String, _ chapterId: String, _ read: Bool, save: Bool = true) {
@@ -388,10 +421,12 @@ final class MangaStore {
     func mergeSources() {
         let tracking = MangaTracking.shared
         var seen: Set<String> = [], kept: [MangaProgressEntry] = []
-        for p in progress {
-            let series = tracking.series(p.id)
-            if seen.insert(series).inserted { kept.append(p); continue }
-            if let n = p.chapterNumber.flatMap(Double.init) { tracking.noteRead(p.completed == true ? Int(n) : Int(n) - 1, series: series) }
+        tracking.together {
+            for p in progress {
+                let series = tracking.series(p.id)
+                if seen.insert(series).inserted { kept.append(p); continue }
+                if let n = p.chapterNumber.flatMap(Double.init) { tracking.noteRead(p.completed == true ? Int(n) : Int(n) - 1, series: series) }
+            }
         }
         guard kept.count != progress.count else { return }
         progress = kept

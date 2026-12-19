@@ -83,7 +83,7 @@ Every step is optional.
 
 1. **Sign in to Stremio** to bring your addons and library, or add addons by link under the puzzle piece.
 2. **Add a free [TMDB key](https://www.themoviedb.org/settings/api)** in Settings for more rows and better artwork.
-3. **Link a debrid service** (Real-Debrid, AllDebrid, Premiumize, Debrid-Link or TorBox) if your addons return torrents. Pier has no torrent engine of its own.
+3. **Link a debrid service** (Real-Debrid, AllDebrid, Premiumize, Debrid-Link or TorBox) if your addons return torrents. Without one, Pier plays the torrent itself: slower, and other people in it can see your internet address.
 
 ## What's inside
 

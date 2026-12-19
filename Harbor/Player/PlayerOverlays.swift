@@ -144,7 +144,8 @@ struct PlayerLoadingView: View {
 
     private var status: String {
         if vm.reconnectAttempt > 0 { return "Reconnecting (\(vm.reconnectAttempt) of 3)…" }
-        if vm.switchingSourceID != nil { return "Switching source…" }
+        if vm.switchingSourceID != nil { return TorrentEngine.shared.finding ?? "Switching source…" }
+        if TorrentEngine.shared.owns(vm.currentURL) { return TorrentEngine.shared.finding ?? TorrentEngine.shared.status ?? "Loading…" }
         if vm.bufferPercent > 0, vm.bufferPercent < 100 { return "Buffering \(vm.bufferPercent)%" }
         return "Loading…"
     }

@@ -204,6 +204,7 @@ enum StreamEngine {
         o.allowCam = p.allowCam
         o.strict = p.strict
         o.isAnime = c.isAnime
+        o.disabled = c.isExactVideo
         var titles: [String] = []
         if c.isAnime, let t = o.expectedTitle { titles.append(t) }
         titles.append(contentsOf: c.alternateTitles.filter { !$0.isEmpty })

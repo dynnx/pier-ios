@@ -30,7 +30,7 @@ struct HarborAccountView: View {
         .animation(.harbor(0.3), value: cloud.code?.user)
         .animation(.harbor(0.3), value: cloud.sealState)
         .onChange(of: cloud.sealState) { _, state in if state == .ready { passphrase = ""; changing = false } }
-        .confirmationDialog("Lock sync on this phone?", isPresented: $confirmLock, titleVisibility: .visible) {
+        .confirmationDialog("Lock sync on this \(CastHere.name)?", isPresented: $confirmLock, titleVisibility: .visible) {
             Button("Lock", role: .destructive) { cloud.lock() }
             Button("Cancel", role: .cancel) {}
         } message: {
@@ -40,7 +40,7 @@ struct HarborAccountView: View {
             Button("Sign out", role: .destructive) { cloud.signOut() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Syncing stops. Everything on this phone stays.")
+            Text("Syncing stops. Everything on this \(CastHere.name) stays.")
         }
     }
 
@@ -191,7 +191,7 @@ struct HarborAccountView: View {
     }
 
     static func sealText(_ state: CloudSync.SealState, changing: Bool) -> String {
-        if changing { return "Your other devices will ask for the new one. Keys only kept under the old passphrase are replaced with what this phone has." }
+        if changing { return "Your other devices will ask for the new one. Keys only kept under the old passphrase are replaced with what this \(CastHere.name) has." }
         switch state {
         case .locked: return "Enter your sync passphrase to bring keys and sign-ins: debrid and API keys, Trakt and other trackers, PINs, addons and channel lists. If you haven't made one yet, what you type here becomes it."
         case .wrong: return "Enter your sync passphrase to bring keys and sign-ins."

@@ -123,8 +123,8 @@ final class HomeRailsStore {
         default: show(row, on)
         }
     }
-    /// The big pictures at the top. Its switch is kept with the rows', under a name that is no row anywhere.
-    private static let banner = "home-banner"
+    /// The big pictures at the top. Its switch is kept with the rows', under the name every device gives it.
+    private static let banner = "hero"
     var showBanner: Bool {
         get { !layout.hidden.contains(Self.banner) }
         set { if newValue { layout.hidden.removeAll { $0 == Self.banner } } else if showBanner { layout.hidden.append(Self.banner) } }
@@ -207,6 +207,52 @@ final class HomeRailsStore {
         rows.enumerated().sorted { a, b in (place[a.element.id] ?? Int.max, a.offset) < (place[b.element.id] ?? Int.max, b.offset) }.map(\.element)
     }
 
+    // MARK: The banner, sources and tiles. `parity/shared/KEYS.md` says how they travel.
+
+    /// What fills the banner until a row is chosen for it.
+    enum Feed: String, CaseIterable, Identifiable {
+        case trending, trakt, simkl, classic
+        var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .trending: "Trending"
+            case .trakt: "Trakt"
+            case .simkl: "Simkl"
+            case .classic: "Classic"
+            }
+        }
+    }
+    var feed: Feed { didSet { d.set(feed.rawValue, forKey: "homeRails.feed") } }
+    /// The row that fills the banner, under its shared name. It goes before the feed.
+    var bannerRow: String? { didSet { d.set(bannerRow, forKey: "homeRails.banner") } }
+    /// Rows someone added from a link or a file.
+    var sources: [HomeSource] { didSet { d.set(LinkValue.array(sources.map(\.value)).data, forKey: "homeRails.sources") } }
+    /// Ids of the person's own lists that are rows on the normal Home.
+    var listRows: [String] { didSet { d.set(listRows, forKey: "homeRails.listRows") } }
+    /// A Home of one's own. The tiles stay when the normal Home is in use.
+    var tiles: [HomeTile] { didSet { d.set(HomeTiles.data(tiles), forKey: "homeRails.tiles") } }
+    var tilesOn: Bool { didSet { d.set(tilesOn, forKey: "homeRails.tilesOn") } }
+    /// A kid's Home and the classic one stay as they are.
+    var canUseTiles: Bool { !classicHome && !ProfileStore.shared.active.isKid }
+    var usesTiles: Bool { tilesOn && canUseTiles }
+
+    static let listPrefix = "list-"
+    func source(_ row: String) -> HomeSource? { sources.first { $0.rowID == row } }
+    /// New sources join the others, and one that was added before is brought up to date.
+    func add(_ new: [HomeSource]) {
+        var next = sources
+        for source in new {
+            if let at = next.firstIndex(where: { $0.id == source.id }) { next[at] = source } else { next.append(source) }
+        }
+        sources = next
+    }
+    /// Every name a row has, here and on the other devices.
+    static func names() -> CloudLayout.Names {
+        CloudLayout.phone(AddonStore.shared.addons.map { addon in
+            CloudLayout.Addon(url: addon.transportUrl, manifest: addon.manifest.id, catalogs: addon.manifest.catalogs.map { ($0.type, $0.id) })
+        })
+    }
+
     static let regions = ["US", "CA", "GB", "IE", "AU", "NZ", "DE", "FR", "ES", "IT", "NL", "SE", "NO", "DK", "FI",
                           "PL", "PT", "BR", "MX", "AR", "IN", "JP", "KR", "PH", "SG", "ZA"]
 
@@ -227,7 +273,22 @@ final class HomeRailsStore {
             if !off.isEmpty, let data = try? JSONEncoder().encode(layout) { d.set(data, forKey: "homeRails.layout") }
             d.set(true, forKey: "homeRails.ownRowsMoved")
         }
+        // The banner's switch had a name only this iPhone knew.
+        if layout.hidden.contains("home-banner") {
+            layout.hidden.removeAll { $0 == "home-banner" || $0 == Self.banner }
+            layout.hidden.append(Self.banner)
+            if let data = try? JSONEncoder().encode(layout) { d.set(data, forKey: "homeRails.layout") }
+        }
         self.layout = layout
+        feed = d.string(forKey: "homeRails.feed").flatMap(Feed.init) ?? .trending
+        bannerRow = d.string(forKey: "homeRails.banner")
+        sources = HomeSource.read(d.data(forKey: "homeRails.sources").flatMap { LinkValue(data: $0) })
+        // Lists another device shows may have come here before this app knew what they were.
+        listRows = d.stringArray(forKey: "homeRails.listRows")
+            ?? (d.data(forKey: "homeRails.sharedCarry").flatMap { try? JSONDecoder().decode(CloudLayout.Carry.self, from: $0) }?.shown ?? [])
+                .filter { $0.hasPrefix(Self.listPrefix) }.map { String($0.dropFirst(Self.listPrefix.count)) }
+        tiles = HomeTiles.read(d.data(forKey: "homeRails.tiles"))
+        tilesOn = d.bool(forKey: "homeRails.tilesOn")
         animeGenres = d.array(forKey: "homeRails.animeGenres") as? [Int] ?? []
         showNewEpisodes = d.bool(forKey: "homeRails.newEpisodes")
     }
@@ -243,7 +304,9 @@ final class HomeRailsStore {
 
     /// Changes whenever something that shapes the board changes.
     var signature: String {
-        "\(classicHome ? "classic" : "std")|\(activeServices.map(\.id).joined(separator: ","))|\(region)"
+        let own = "\(feed.rawValue)|\(bannerRow ?? "")|\(showBanner)|\(sources.map(\.id).joined(separator: ","))|\(listRows.joined(separator: ","))"
+        let built = usesTiles ? "tiles\(tiles.contains { $0.kind == .banner && ($0.source == HomeTiles.mix || $0.source == HomeTiles.picks) })\(ListsStore.shared.lists.map(\.id).joined(separator: ","))" : ""
+        return "\(classicHome ? "classic" : "std")|\(activeServices.map(\.id).joined(separator: ","))|\(region)|\(own)|\(built)"
     }
 }
 
@@ -367,7 +430,12 @@ struct HomeRailsSettingsSection: View {
         let hasTMDB = AppSettings.shared.hasTMDB
         Section {
             NavigationLink { HomeCustomizeView() } label: {
-                SettingLabel(title: "Customize Home", detail: "Move, hide and rename rows, or number them as a Top 10.")
+                SettingLabel(title: "Customize Home", detail: "Move, hide and rename rows, add your own, or build Home from tiles.")
+            }
+            if !store.classicHome {
+                NavigationLink { HomeBannerView() } label: {
+                    LabeledContent("Banner shows", value: HomeBannerView.current)
+                }
             }
             if !ParentalStore.shared.hidesAnime {
                 NavigationLink { AnimeGenresView() } label: {

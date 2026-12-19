@@ -68,9 +68,11 @@ final class MangaReaderModel {
 
     // MARK: Layout
 
-    /// Picked for this title, else what suits it: webtoons scroll, manga turns pages.
+    var isComic: Bool { Comics.shared.isComic(manga) }
+    /// Picked for this title, else what suits it: webtoons scroll, manga and comics turn pages.
     var mode: MangaReaderMode {
         if let picked = store.layout(for: manga.id) { return picked }
+        if isComic { return .paged }
         guard store.prefs.autoLayout else { return store.prefs.mode }
         if let seen = store.seenLayouts[MangaTracking.shared.series(manga.id)] { return seen }
         switch MangaTracking.shared.country(manga.id) {
@@ -81,8 +83,8 @@ final class MangaReaderModel {
     }
     /// Only page by page: the pages of a strip have to meet edge to edge.
     var crops: Bool { store.prefs.cropMargins && mode == .paged }
-    /// Korean and Chinese titles read left to right.
-    var isRTL: Bool { store.prefs.rtl && !["KR", "CN", "TW"].contains(MangaTracking.shared.country(manga.id) ?? "") }
+    /// Korean and Chinese titles and comics read left to right; a comic can be turned around on its own.
+    var isRTL: Bool { isComic ? Comics.shared.readsRightToLeft(manga.id) : store.prefs.rtl && !["KR", "CN", "TW"].contains(MangaTracking.shared.country(manga.id) ?? "") }
 
     func learned(_ image: UIImage, of url: URL) {
         guard image.size.height > 0 else { return }
@@ -90,14 +92,14 @@ final class MangaReaderModel {
         guard aspects[url] != a else { return }
         aspects[url] = a
         // Pages several times taller than wide are a webtoon's strips, whatever AniList says or doesn't.
-        guard mode == .paged, store.prefs.autoLayout, store.layout(for: manga.id) == nil else { return }
+        guard mode == .paged, !isComic, store.prefs.autoLayout, store.layout(for: manga.id) == nil else { return }
         let seen = pages.compactMap { aspects[$0] }
         if seen.count >= 3, seen.filter({ $0 < 0.45 }).count * 2 > seen.count { store.noteLayout(.long, for: manga.id) }
     }
 
     /// Pages shown together: two facing ones on a wide screen, with the cover and double-page scans on their own.
     func spreads(_ s: Section, paired: Bool) -> [[Int]] {
-        let cover = store.prefs.singleCover, smart = store.prefs.smartSpreads
+        let cover = store.prefs.singleCover, smart = store.prefs.smartSpreads || isComic
         guard paired else { return s.pages.indices.map { [$0] } }
         var out: [[Int]] = [], i = 0
         func isWide(_ p: Int) -> Bool { smart && (aspects[s.pages[p]] ?? 0.7) > 1 }
@@ -114,6 +116,7 @@ final class MangaReaderModel {
         requestedChapterId = chapterId
         isLoading = true
         Task { await MangaTracking.shared.fillCountries() }
+        Comics.shared.remember(manga)
         error = nil
         do {
             chapters = try await store.chapters(for: manga)
@@ -356,7 +359,7 @@ struct MangaReaderView: View {
             if showsChrome {
                 VStack(spacing: 0) {
                     topBar
-                    if model.isShuffled, model.error == nil, store.servers.count > 1 { shuffledNote }
+                    if model.isShuffled, model.error == nil, !model.isComic, store.servers.count > 1 { shuffledNote }
                     Spacer(minLength: 0)
                     if !model.pages.isEmpty { bottomBar }
                 }
@@ -452,12 +455,13 @@ struct MangaReaderView: View {
             VStack(spacing: 14) {
                 Image(systemName: "exclamationmark.triangle").font(.system(size: 30)).foregroundStyle(.white.opacity(0.7))
                 Text(error).font(.system(size: 15)).foregroundStyle(.white.opacity(0.8)).multilineTextAlignment(.center)
+                SiteCheckRows(message: error) { Task { await model.retry() } }.frame(maxWidth: 420)
                 if let url = model.external {
                     Link("Open it there", destination: url).buttonStyle(GlassPillStyle())
                 } else {
                     Button("Try again") { Task { await model.retry() } }.buttonStyle(GlassPillStyle())
                 }
-                if store.servers.count > 1 { Button("Try another source") { sheet = .sources }.buttonStyle(GlassPillStyle()) }
+                if store.servers.count > 1, !model.isComic { Button("Try another source") { sheet = .sources }.buttonStyle(GlassPillStyle()) }
                 if model.external != nil, model.hasNext { Button("Next chapter") { model.next() }.buttonStyle(GlassPillStyle()) }
             }
             .padding(32)

@@ -384,6 +384,9 @@ final class ForeignSiteRunner: Sendable {
         case "NotSupported": return ForeignError(message: "This site can't do that.")
         case "Expired": return ForeignError(message: "This list has been open for a while. Load it again to go on.")
         default:
+            #if DEBUG
+            print("[Site] \(type): \(said.prefix(300))")
+            #endif
             if said.contains("not-allowed") { return ForeignError(message: "The site's code tried to reach an address it did not list, so Pier stopped it.") }
             return ForeignError(message: "Pier could not read the site. It may have changed, or it may not answer right now.")
         }

@@ -184,7 +184,7 @@ final class OwnServerStore {
     /// Keeps a connection that passed `check`.
     func save(_ check: OwnServerCheck) throws {
         guard Self.keep(check.secret, account: account(check.server.id)) else {
-            throw OwnServerError(kind: .odd, message: "The sign-in couldn't be saved in this iPhone's Keychain.")
+            throw OwnServerError(kind: .odd, message: "The sign-in couldn't be saved in this \(CastHere.name)'s Keychain.")
         }
         if let i = servers.firstIndex(where: { $0.id == check.server.id }) { servers[i] = check.server } else { servers.append(check.server) }
         clients[check.server.id] = nil

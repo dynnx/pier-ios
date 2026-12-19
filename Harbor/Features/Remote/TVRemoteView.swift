@@ -507,7 +507,7 @@ struct TVRemoteBar: View {
 extension View {
     /// Says why a manga chapter sent to the TV didn't open there.
     func tvMangaFailure() -> some View {
-        alert("Not on the TV", isPresented: Binding(get: { TVMangaLink.shared.failure != nil }, set: { if !$0 { TVMangaLink.shared.failure = nil } })) {
+        alert("Not on \(TVRemoteStore.shared.target?.name ?? "the TV")", isPresented: Binding(get: { TVMangaLink.shared.failure != nil }, set: { if !$0 { TVMangaLink.shared.failure = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(TVMangaLink.shared.failure ?? "") }
     }

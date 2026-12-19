@@ -84,9 +84,10 @@ struct ForeignAddonDetail: View {
                     }
                     if let d = a.entry.description?.nilIfEmpty { Text(d).font(.subheadline).foregroundStyle(Color.inkMuted) }
                     if a.entry.format == "seanime-torrent" {
-                        Text("It finds torrents, which play through your debrid account.").font(.footnote).foregroundStyle(Color.inkMuted)
+                        Text("It finds torrents. They play through your debrid account, or on this device without one.").font(.footnote).foregroundStyle(Color.inkMuted)
                     }
                     Toggle("Use this extension", isOn: Binding(get: { a.isOn }, set: { store.setOn(id, $0) }))
+                    if a.kind == .manga { SourceHoldsPicker(sourceID: ForeignAddons.mangaPrefix + a.id) }
                     if a.isPaused {
                         StatusLine(kind: .failure, text: "It failed several times in a row, so Pier stopped asking it.")
                         Button("Try again") { store.tryAgain(id) }

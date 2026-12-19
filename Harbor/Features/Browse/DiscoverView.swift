@@ -31,6 +31,24 @@ struct DiscoverView: View {
         .toolbar {
             if !Studio.on {
                 ToolbarItem(placement: .topBarTrailing) { Button("Customize menu") { router.sheet = .customizeMenu } }
+            } else if !OfflineMode.shared.isOn {
+                // The page's name is in the bar itself, like Pier's on Home, so the page starts right under it.
+                ToolbarItem(placement: .topBarLeading) {
+                    Text("Discover").font(.studio(Studio.titleSize, .semibold)).foregroundStyle(Color.ink).fixedSize()
+                        .accessibilityAddTraits(.isHeader)
+                }
+                .sharedBackgroundVisibility(.hidden)
+                ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { router.sheet = .customizeMenu } label: {
+                        Text("Customize").font(.studio(Studio.labelSize, .medium)).foregroundStyle(Color.inkMuted).fixedSize()
+                            .frame(minHeight: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.pressScale)
+                    .accessibilityLabel("Customize menu")
+                    .clearOfSideBar()
+                }
+                .sharedBackgroundVisibility(.hidden)
             }
         }
     }
@@ -44,32 +62,53 @@ struct DiscoverView: View {
     private var studio: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                StudioPageHeader(title: "Discover") {
-                    Button { router.sheet = .customizeMenu } label: {
-                        Text("Customize menu").font(.studio(Studio.labelSize, .medium)).foregroundStyle(Color.inkMuted).frame(minHeight: 44).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.pressScale)
-                }
-                studioLinks.padding(.top, 10).padding(.bottom, 14)
-                catalogBrowser
+                DiscoverPageStrip(pages: MenuStore.shared.onDiscover)
+                studioBrowser
             }
             .padding(.bottom, 28)
         }
-        .studioBarTitle("Discover")
+        .scrollClipDisabled()
+        .studioSoftBar()
+        .toolbarTitleDisplayMode(.inline)
     }
 
-    /// The other pages as an even set of tiles, then the ways to filter titles as one row of smaller ones.
-    private var studioLinks: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            DiscoverPages {
-                ForEach(MenuStore.shared.onDiscover) { page in
-                    NavigationLink(value: page) { DiscoverPageButton(title: page.title, symbol: page.symbol) }
+    /// Movies or series, their genres, then one catalog with the moods, collections and so on among its posters.
+    @ViewBuilder private var studioBrowser: some View {
+        if types.isEmpty {
+            shortcuts.buttonStyle(.pressScale)
+            noCatalogs
+        } else {
+            StudioTabs(options: types.map { ($0, MediaTypes.plural($0)) },
+                       selection: Binding(get: { selectedType ?? "" }, set: { choose(type: $0) }))
+            DiscoverGenreTiles(type: selectedType ?? "movie", isExpanded: $genresExpanded).padding(.top, 9)
+            if let ref = selectedRef {
+                HStack(spacing: 8) {
+                    catalogHeader(ref)
+                    if !ref.catalog.genreOptions.isEmpty { genreMenu(ref).padding(.trailing, Spacing.page) }
                 }
+                .padding(.top, 20)
+                // The other ways to browse wait under the first posters, so the page opens on titles.
+                grid(ref) { if !MenuStore.shared.tiles.isEmpty { shortcuts.buttonStyle(.pressScale).padding(.top, 18).padding(.bottom, 16) } }
+                    .padding(.top, 8)
+            } else {
+                nothingToBrowse
+                shortcuts.buttonStyle(.pressScale)
             }
-            .padding(.horizontal, Spacing.page)
-            shortcuts
         }
-        .buttonStyle(.pressScale)
+    }
+
+    /// The catalog's own genres (or years) behind one small pill; the pictures above already show them all.
+    private func genreMenu(_ ref: CatalogRef) -> some View {
+        Menu {
+            Picker("Genre", selection: Binding(get: { selectedGenre ?? "" }, set: { Haptics.select(); storedGenre = $0 })) {
+                if !ref.catalog.requiresGenre { Text("All").tag("") }
+                ForEach(ref.catalog.genreOptions, id: \.self) { Text($0).tag($0) }
+            }
+        } label: {
+            StudioMenuLabel(title: selectedGenre ?? "All")
+        }
+        .fixedSize()
+        .accessibilityLabel("Filter: \(selectedGenre ?? "All")")
     }
 
     // MARK: Classic
@@ -124,7 +163,7 @@ struct DiscoverView: View {
     }
 
     @ViewBuilder private func shortcut(_ tile: DiscoverShortcut, _ symbol: String) -> some View {
-        if Studio.on { DiscoverTile(title: tile.title, symbol: symbol) } else { PlaceLabel(title: tile.title, symbol: symbol) }
+        if Studio.on { DiscoverTile(title: tile.title) } else { PlaceLabel(title: tile.title, symbol: symbol) }
     }
 
     private func classicPage(_ title: String, _ symbol: String) -> some View {
@@ -135,9 +174,7 @@ struct DiscoverView: View {
 
     @ViewBuilder private var catalogBrowser: some View {
                 if types.isEmpty {
-                    EmptyStateView(symbol: "puzzlepiece.extension", title: "No catalogs yet",
-                                   message: "Install an addon that provides catalogs and its titles will show up here.")
-                        .frame(minHeight: 420)
+                    noCatalogs
                 } else {
                     typeChips
                     DiscoverGenreTiles(type: selectedType ?? "movie", isExpanded: $genresExpanded)
@@ -148,29 +185,52 @@ struct DiscoverView: View {
                         if !ref.catalog.genreOptions.isEmpty {
                             genreChips(ref)
                         }
-                        MetaGrid(reloadKey: ref.id + "|" + (selectedGenre ?? "")) { [genre = selectedGenre] skip in
-                            try await AddonStore.shared.catalog(ref, genre: genre, skip: skip)
-                        }
-                        .padding(.top, 10)
+                        grid(ref).padding(.top, 10)
                     } else {
-                        EmptyStateView(symbol: "square.stack", title: "Nothing to browse",
-                                       message: "None of your addons has a \(MediaTypes.plural(selectedType ?? "").lowercased()) catalog that can be browsed.")
-                            .frame(minHeight: 320)
+                        nothingToBrowse
                     }
                 }
     }
 
+    private func grid(_ ref: CatalogRef) -> some View {
+        MetaGrid(reloadKey: ref.id + "|" + (selectedGenre ?? ""), loader: loader(ref))
+    }
+
+    private func grid<Middle: View>(_ ref: CatalogRef, @ViewBuilder middle: () -> Middle) -> some View {
+        MetaGrid(reloadKey: ref.id + "|" + (selectedGenre ?? ""), loader: loader(ref), middle: middle)
+    }
+
+    private func loader(_ ref: CatalogRef) -> (Int) async throws -> [MetaItem] {
+        { [genre = selectedGenre] skip in try await AddonStore.shared.catalog(ref, genre: genre, skip: skip) }
+    }
+
+    private var noCatalogs: some View {
+        EmptyStateView(symbol: "puzzlepiece.extension", title: "No catalogs yet",
+                       message: "Install an addon that provides catalogs and its titles will show up here.")
+            .frame(minHeight: 420)
+    }
+
+    private var nothingToBrowse: some View {
+        EmptyStateView(symbol: "square.stack", title: "Nothing to browse",
+                       message: "None of your addons has a \(MediaTypes.plural(selectedType ?? "").lowercased()) catalog that can be browsed.")
+            .frame(minHeight: 320)
+    }
+
     // MARK: Type
+
+    private func choose(type: String) {
+        guard type != selectedType else { return }
+        storedType = type
+        storedCatalog = ""
+        storedGenre = ""
+    }
 
     private var typeChips: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach(types, id: \.self) { type in
                     Chip(title: MediaTypes.plural(type), systemImage: Studio.on ? nil : MediaTypes.symbol(type), isSelected: type == selectedType) {
-                        guard type != selectedType else { return }
-                        storedType = type
-                        storedCatalog = ""
-                        storedGenre = ""
+                        choose(type: type)
                     }
                 }
             }
@@ -282,17 +342,17 @@ struct DiscoverView: View {
     }
 }
 
-/// One quiet tile of Discover: a plain symbol and a name. Drawn 36 points high, tapped over 44.
+/// One quiet tile of Discover: a name, with a plain symbol if it has one. Drawn 36 points high, tapped over 44.
 struct DiscoverTile: View {
     let title: String
-    let symbol: String
+    var symbol: String? = nil
 
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: symbol).font(.system(size: 12, weight: .regular)).foregroundStyle(Color.inkMuted).frame(width: 18)
+            if let symbol { Image(systemName: symbol).font(.system(size: 12, weight: .regular)).foregroundStyle(Color.inkMuted).frame(width: 18) }
             Text(title).font(.studio(Studio.metaSize, .medium)).foregroundStyle(Color.ink).lineLimit(1)
         }
-        .padding(.leading, 9).padding(.trailing, 13).frame(minHeight: 36)
+        .padding(.leading, symbol == nil ? 13 : 9).padding(.trailing, 13).frame(minHeight: 36)
         .background(Color.surface, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
         .frame(minHeight: 44)
         .contentShape(Rectangle())
@@ -316,20 +376,47 @@ private struct DiscoverPages<Content: View>: View {
     }
 }
 
-/// A whole page of its own (Books, Live TV): the look of `DiscoverTile`, a little taller and in an even grid.
-private struct DiscoverPageButton: View {
-    let title: String
-    let symbol: String
+/// The other pages (Books, Live TV) as plain symbols with their names, spread over one row. More than six, or large text, scroll.
+private struct DiscoverPageStrip: View {
+    let pages: [AppTab]
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(spacing: 7) {
-            Image(systemName: symbol).font(.system(size: 14, weight: .regular)).foregroundStyle(Color.inkMuted).frame(width: 20)
-            Text(title).font(.studio(Studio.labelSize, .medium)).foregroundStyle(Color.ink).lineLimit(1).minimumScaleFactor(0.8)
-            Spacer(minLength: 0)
+        if pages.isEmpty {
+            EmptyView()
+        } else if pages.count > 6 || typeSize > .xLarge {
+            ScrollView(.horizontal, showsIndicators: false) { row.padding(.horizontal, Spacing.page - reach) }
+                .scrollClipDisabled()
+        } else if pages.count < 4 {
+            row.padding(.horizontal, Spacing.page - reach)
+        } else {
+            // From one margin of the page to the other.
+            HStack(spacing: 0) {
+                ForEach(pages) { page in
+                    if page != pages.first { Spacer(minLength: 0) }
+                    link(page)
+                }
+            }
+            .padding(.horizontal, Spacing.page - reach)
         }
-        .padding(.leading, 10).padding(.trailing, 6)
-        .frame(maxWidth: .infinity, minHeight: 46)
-        .background(Color.surface, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-        .contentShape(Rectangle())
+    }
+
+    /// How far a page can be tapped on either side of its name.
+    private let reach: CGFloat = 10
+    private var row: some View { HStack(spacing: 6) { ForEach(pages) { link($0) } } }
+
+    private func link(_ page: AppTab) -> some View {
+        NavigationLink(value: page) {
+            VStack(spacing: 7) {
+                Image(systemName: page.symbol).font(.system(size: 21, weight: .regular)).foregroundStyle(Color.ink).frame(height: 26)
+                Text(page.title).font(.studio(12, .medium)).foregroundStyle(Color.inkMuted).lineLimit(1)
+            }
+            .fixedSize()
+            .padding(.horizontal, reach)
+            .frame(minHeight: 60)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.pressScale)
+        .accessibilityLabel(page.title)
     }
 }

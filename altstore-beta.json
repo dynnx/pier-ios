@@ -26,6 +26,16 @@
       ],
       "versions": [
         {
+          "version": "1.5.0",
+          "buildVersion": "9",
+          "marketingVersion": "1.5.0",
+          "date": "2026-12-19",
+          "localizedDescription": "**New in 1.5.0**\n\n- **Who's watching?** Pier can ask when it opens, on every device. Turn it on or off in Settings, and use the same choice on all your devices with one button. Profiles with a PIN always ask for it.\n- **Your own Home.** Build it from tiles, or keep the rows.\n- **Move your manga in.** Bring your library from Mihon and seven other manga apps. Followed titles and reading places go to your other Pier apps.\n- **Home and Discover look tidier.** The spacing is even, and genres show real movie pictures.\n- **Comics** have their own place, with free ones to start with.\n- **Community add-ons.** Search them inside Pier. YouTube works from add-ons too.\n- **Debrid first.** With a debrid account, torrents always go through it. Pier asks before it connects to a torrent directly.\n- **Torrents without a debrid service** now play on the iPhone itself.\n- **Read aloud** for books, sharper anime, and more to choose when you download.\n- **Sites that ask for a check** (some comic sites) open a small window where you do it once.\n- **AirPlay:** when you come back from the system player, Pier goes on where you stopped.\n- YouTube no longer hangs when you turn the iPhone while it loads.\n\n**Install:** update in AltStore or SideStore, or install **Pier-iOS.ipa** over the app you have. Don't delete the old one first. `Harbor-iOS.ipa` is the same file under its old name.\n\nQuestions or ideas? Join [PIER Community on Discord](https://discord.gg/XyCFpTjRcE).\n\nPier is based on [Harbor](https://github.com/HarborCommunity/Harbor) by HarborCommunity (MIT license). It is not the official Harbor.",
+          "downloadURL": "https://github.com/dynnx/pier-ios/releases/download/v1.5.0/Pier-iOS.ipa",
+          "size": 40315725,
+          "minOSVersion": "26.0"
+        },
+        {
           "version": "1.4.1",
           "buildVersion": "8",
           "marketingVersion": "1.4.1",

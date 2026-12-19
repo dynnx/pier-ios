@@ -47,7 +47,7 @@ enum SportsWatchError: LocalizedError {
     case nothingPlayable(String)
     var errorDescription: String? {
         switch self {
-        case .nothingPlayable(let name): return "\(name) has no stream this iPhone can play right now."
+        case .nothingPlayable(let name): return "\(name) has no stream this \(CastHere.name) can play right now."
         }
     }
 }

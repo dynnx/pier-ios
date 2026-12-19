@@ -73,6 +73,8 @@ struct SettingsStreamsSection: View {
         }
         .harborRows()
 
+        TorrentSection()
+
         StreamingServerSection(settings: settings)
     }
 
@@ -165,6 +167,51 @@ struct LanguageMultiPicker: View {
     }
 }
 
+/// Torrents on the device itself. Debrid and a streaming server come first when they are set up.
+private struct TorrentSection: View {
+    @AppStorage(TorrentEngine.onKey) private var isOn = true
+    @AppStorage(TorrentEngine.wifiOnlyKey) private var wifiOnly = true
+    @AppStorage(TorrentEngine.cacheKey) private var cacheMB = 1024
+    @State private var cleared: String?
+    @State private var isClearing = false
+
+    var body: some View {
+        Section {
+            SettingToggle(title: "Play torrents on this \(CastHere.name)",
+                          detail: "Used when no debrid service or streaming server plays them.", isOn: $isOn)
+            if isOn {
+                SettingToggle(title: "Only on Wi-Fi", detail: "Torrents never use mobile data.", isOn: $wifiOnly)
+                Picker(selection: $cacheMB) {
+                    ForEach(TorrentEngine.cacheSizes, id: \.self) { Text($0 < 1024 ? "\($0) MB" : "\($0 / 1024) GB").tag($0) }
+                } label: {
+                    SettingLabel(title: "Space for torrents", detail: "A longer film still plays.")
+                }
+                .onChange(of: cacheMB) { _, _ in TorrentEngine.shared.applyCacheSize() }
+                HStack {
+                    Button("Clear now") { clear() }.disabled(isClearing)
+                    Spacer()
+                    if isClearing { ProgressView() } else if let cleared { Text(cleared).foregroundStyle(Color.inkMuted) }
+                }
+                .font(.callout)
+            }
+        } header: {
+            SettingsHeader("Torrents")
+        } footer: {
+            Text(TorrentEngine.notice)
+        }
+        .harborRows()
+    }
+
+    private func clear() {
+        isClearing = true
+        Task {
+            let freed = await TorrentEngine.shared.clearCache()
+            isClearing = false
+            cleared = freed.map { $0 > 0 ? "\($0.formatted(.byteCount(style: .file))) freed" : "Nothing to clear" } ?? "Couldn't clear it"
+        }
+    }
+}
+
 struct StreamingServerSection: View {
     enum Probe: Equatable { case idle, testing, reachable, unreachable }
     @Bindable var settings: AppSettings
@@ -202,7 +249,7 @@ struct StreamingServerSection: View {
         } header: {
             SettingsHeader("Streaming server")
         } footer: {
-            Text("Debrid and direct HTTP streams play on their own. Without a debrid service, torrent-only streams need a Stremio streaming server running on your network, for example http://192.168.1.20:11470. Leave this empty if you don't use one.")
+            Text("Debrid and direct HTTP streams play on their own. A Stremio streaming server on your network can play torrents instead of this device, for example http://192.168.1.20:11470. Leave this empty if you don't use one.")
         }
         .harborRows()
     }
@@ -364,10 +411,45 @@ struct SettingsPlayerSection: View {
             SettingsHeader("Advanced")
         }
         .harborRows()
+
+        Anime4KSection()
     }
 
     private static func speedLabel(_ speed: Double) -> String {
         speed == 1 ? "Normal" : String(format: "%g×", speed)
+    }
+}
+
+/// Upscaling for anime. The player's Picture panel can change it for one title.
+private struct Anime4KSection: View {
+    @AppStorage(Anime4K.onKey) private var isOn = false
+    @AppStorage(Anime4K.animeOnlyKey) private var animeOnly = true
+    @AppStorage(Anime4K.modeKey) private var mode = Anime4K.Mode.a.rawValue
+    @AppStorage(Anime4K.tierKey) private var tier = "fast"
+
+    var body: some View {
+        Section {
+            SettingToggle(title: "Anime4K", detail: "Sharper lines when anime is enlarged to fill the screen.", isOn: $isOn)
+            if isOn {
+                SettingToggle(title: "Only for anime", detail: "Leaves films and live action alone.", isOn: $animeOnly)
+                Picker(selection: $mode) {
+                    ForEach(Anime4K.Mode.allCases) { Text($0.title).tag($0.rawValue) }
+                } label: {
+                    SettingLabel(title: "Mode", detail: Anime4K.Mode(rawValue: mode)?.detail)
+                }
+                Picker(selection: $tier) {
+                    Text("Fast").tag("fast")
+                    Text("Best").tag("hq")
+                } label: {
+                    SettingLabel(title: "Quality", detail: "Best needs a recent iPhone or iPad.")
+                }
+            }
+        } header: {
+            SettingsHeader("Upscaling")
+        } footer: {
+            Text("Uses more battery and warms the \(CastHere.name). It rests in Low Power Mode and in picture in picture.")
+        }
+        .harborRows()
     }
 }
 

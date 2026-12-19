@@ -19,7 +19,7 @@ struct CommunityCategory: Decodable, Hashable, Identifiable {
     ].map { CommunityCategory(name: $0.0, slug: $0.1) }
 }
 
-struct CommunityAddon: Decodable, Hashable, Identifiable {
+struct StremioCommunityAddon: Decodable, Hashable, Identifiable {
     var uuid: String
     var manifestUrl: String
     var manifest: AddonManifest
@@ -76,18 +76,18 @@ enum CommunityAddonsAPI {
     enum Sort: String { case stars, createdAt }
 
     struct Page {
-        var addons: [CommunityAddon]
+        var addons: [StremioCommunityAddon]
         var hasNextPage: Bool
     }
 
     private struct ListResponse: Decodable {
         struct Pagination: Decodable { var hasNextPage: Bool? }
-        var addons: [CommunityAddon]
+        var addons: [StremioCommunityAddon]
         var pagination: Pagination?
         enum CodingKeys: String, CodingKey { case addons, pagination }
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
-            addons = c.lossyArray(CommunityAddon.self, .addons) ?? []
+            addons = c.lossyArray(StremioCommunityAddon.self, .addons) ?? []
             pagination = try? c.decode(Pagination.self, forKey: .pagination)
         }
     }
@@ -122,7 +122,7 @@ enum CommunityAddonsAPI {
     }
 
     /// GET /rising: addons gaining stars fastest.
-    static func rising() async throws -> [CommunityAddon] {
+    static func rising() async throws -> [StremioCommunityAddon] {
         try await HTTP.json(ListResponse.self, base + "/rising", timeout: 20).addons
     }
 
@@ -146,7 +146,7 @@ final class CommunityAddonsModel {
     var mode: Mode = .top
     var category: CommunityCategory?
     private(set) var query = ""
-    private(set) var items: [CommunityAddon] = []
+    private(set) var items: [StremioCommunityAddon] = []
     private(set) var phase: Phase = .loading
     private(set) var isLoadingMore = false
     private(set) var hasMore = false
@@ -155,7 +155,7 @@ final class CommunityAddonsModel {
     @ObservationIgnored private var page = 1
     @ObservationIgnored private var seen = Set<String>()
     @ObservationIgnored private var generation = 0
-    @ObservationIgnored private var rising: [CommunityAddon]?
+    @ObservationIgnored private var rising: [StremioCommunityAddon]?
 
     /// Adult addons show only when Hide adult content is off and parental controls don't lock them.
     var allowsAdult: Bool { ParentalStore.shared.allowsAdult }
@@ -194,7 +194,7 @@ final class CommunityAddonsModel {
         }
     }
 
-    func loadMoreIfNeeded(after item: CommunityAddon) async {
+    func loadMoreIfNeeded(after item: StremioCommunityAddon) async {
         guard hasMore, !isLoadingMore, phase == .loaded, item.id == items.last?.id else { return }
         let run = generation
         isLoadingMore = true
@@ -209,15 +209,15 @@ final class CommunityAddonsModel {
         }
     }
 
-    private func fetch(page: Int) async throws -> [CommunityAddon] {
+    private func fetch(page: Int) async throws -> [StremioCommunityAddon] {
         let run = generation
         let allowAdult = allowsAdult
         let slug = category?.slug
-        var batch: [CommunityAddon]
+        var batch: [StremioCommunityAddon]
         var more = false
         if mode == .trending {
             // One unpaged list; category and search are applied here, like the desktop app's Trending tab.
-            let all: [CommunityAddon]
+            let all: [StremioCommunityAddon]
             if let rising { all = rising } else {
                 all = try await CommunityAddonsAPI.rising()
                 rising = all

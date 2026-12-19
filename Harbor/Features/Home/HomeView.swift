@@ -33,6 +33,7 @@ struct HomeView: View {
                         Button { router.sheet = .settings } label: { Image(systemName: "gearshape") }.accessibilityLabel("Settings")
                     }
                     .studioBar()
+                    .clearOfSideBar()
                 }
                 .sharedBackgroundVisibility(.hidden)
             } else {
@@ -55,9 +56,13 @@ struct HomeView: View {
     private var online: some View {
         let signature = model.signature(for: filter)
         return GeometryReader { page in
+        let store = HomeRailsStore.shared
+        let tiles = filter == .all && store.usesTiles ? HomeTileBoard.fitted(store.tiles, wide: page.size.width >= HomeTileBoard.wide) : nil
+        let board = tiles.map { _ in HomeTileBoard(model) }
+        let top = top(tiles, board)
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Spacing.section) {
-                if Studio.on { studioTop(page.safeAreaInsets.top) } else { filterBar }
+                if Studio.on { studioTop(page, top) } else { filterBar }
                 if model.failed && !model.isLoading {
                     EmptyStateView(symbol: "wifi.exclamationmark", title: "Couldn't load your home",
                                    message: "Pier couldn't reach the catalog servers. Check your connection and try again.",
@@ -70,21 +75,24 @@ struct HomeView: View {
                 } else {
                     if Studio.on {
                         EmptyView()
-                    } else if !showsBanner {
+                    } else if !top.isShown {
                         EmptyView()
-                    } else if !model.hero.isEmpty {
-                        HeroCarousel(items: model.hero)
-                    } else if model.isLoading {
+                    } else if !top.items.isEmpty {
+                        HeroCarousel(items: top.items)
+                    } else if top.isWaiting {
                         Skeleton(radius: Radius.xxl)
                             .aspectRatio(16.0 / 13.0, contentMode: .fit)
                             .frame(maxHeight: 440)
                             .padding(.horizontal, Spacing.page)
+                            .onAppear(perform: requestLead)
                     }
-                    if filter == .all, AppSettings.shared.showContinueWatching {
+                    if let tiles, let board {
+                        tileRows(tiles, board, width: page.size.width)
+                    } else if filter == .all, AppSettings.shared.showContinueWatching {
                         let items = ContinueItem.current()
                         if !items.isEmpty { ContinueWatchingRail(items: Array(items.prefix(20))) }
                     }
-                    if Studio.on { studioRows } else { classicRows }
+                    if tiles == nil { normalRows }
                     if filter == .all {
                         Button { router.sheet = .customizeHome } label: {
                             if Studio.on { DiscoverTile(title: "Customize Home", symbol: "slider.horizontal.3") } else { PlaceLabel(title: "Customize Home", symbol: "slider.horizontal.3") }
@@ -97,6 +105,9 @@ struct HomeView: View {
             .padding(.bottom, 28)
             .animation(.harbor(0.35), value: model.hero.count)
         }
+        .scrollClipDisabled()
+        .studioSoftBar()
+        .environment(\.posterWidth, Studio.on ? Studio.posterWidth(on: page.size.width) : 118)
         .refreshable {
             async let lists: Void = AniListLibrary.shared.refresh()
             await model.load(filter: filter, force: true)
@@ -112,78 +123,67 @@ struct HomeView: View {
         }
     }
 
-    /// The streaming services share one row, at the place of the highest one.
-    @ViewBuilder private var studioRows: some View {
+    /// The normal Home's rows. In Studio the streaming services share one, at the place of the highest one.
+    @ViewBuilder private var normalRows: some View {
         let slots = slots
-        let services = slots.compactMap { slot -> HomeRow? in if case .row(let row) = slot, HomeStreamingRow.isService(row) { row } else { nil } }
+        let services = !Studio.on ? [] : slots.compactMap { slot -> HomeRow? in if case .row(let row) = slot, HomeStreamingRow.isService(row) { row } else { nil } }
         if filter == .anime { AniListAnimeShelves() }
         ForEach(slots.filter { slot in slot.id == services.first?.id || !services.contains { $0.id == slot.id } }) { slot in
-            switch slot {
-            case .own(.christmas): HomeChristmasRow()
-            case .own(.reading): ContinueReadingRail()
-            case .own(.newEpisodes): NewEpisodesRail()
-            case .own(.comingUp): NewEpisodesRail(isComing: true)
-            case .own(.teams): SportsHomeRail()
-            case .own(.trakt): HomeMixedRail(row: HomeRow(id: slot.id, title: HomeRailsStore.shared.title(.trakt), metas: Array(TraktStore.shared.recommendations.prefix(20))))
-            case .row(let row):
-                if HomeStreamingRow.isService(row) {
-                    HomeStreamingRow(services: services, request: model.request)
-                } else if row.isLoaded {
-                    HomeMixedRail(row: row)
-                } else {
-                    HomeRowSkeleton(style: row.style).onAppear { model.request(row.id) }
-                }
-            }
+            HomeSlotRow(slot: slot, services: services, model: model)
         }
     }
 
-    @ViewBuilder private var classicRows: some View {
-        if filter == .anime { AniListAnimeShelves() }
-        ForEach(slots) { slot in
-            switch slot {
-            case .own(.christmas):
-                ChristmasBanner()
-                PosterRail<Int>(title: HomeRailsStore.shared.layout.names[slot.id] ?? "Christmas films", metas: ChristmasMovies.metas, destination: nil)
-            case .own(.reading): ContinueReadingRail()
-            case .own(.newEpisodes): NewEpisodesRail()
-            case .own(.comingUp): EmptyView()
-            case .own(.teams): SportsHomeRail()
-            case .own(.trakt): PosterRail<Int>(title: HomeRailsStore.shared.title(.trakt), metas: Array(TraktStore.shared.recommendations.prefix(20)), destination: nil)
-            case .row(let row):
-                if !row.isLoaded {
-                    RailSkeleton().onAppear { model.request(row.id) }
-                } else if row.style == .rank {
-                    RankRail(title: row.title, metas: row.metas)
-                } else if let grid = row.tmdbRoute {
-                    PosterRail(title: row.title, metas: row.metas, destination: grid)
-                } else if let grid = row.animeRoute {
-                    PosterRail(title: row.title, metas: row.metas, destination: grid)
-                } else {
-                    PosterRail(title: row.title, metas: row.metas, destination: row.route)
-                }
-            }
+    /// Home made of tiles, under its banner.
+    @ViewBuilder private func tileRows(_ tiles: [HomeTile], _ board: HomeTileBoard, width: CGFloat) -> some View {
+        if tiles.isEmpty {
+            EmptyStateView(symbol: "square.grid.2x2", title: "Nothing here yet", message: "Add your first tile.", actionTitle: "Add tile") { router.sheet = .customizeHome }
+                .frame(minHeight: 380)
+        } else {
+            let lead = HomeTiles.leadBanner(tiles)
+            HomeTilesView(board: board, tiles: tiles.filter { $0.id != lead?.id }, width: width, filter: $filter)
         }
+    }
+
+    private func requestLead() {
+        guard filter == .all, HomeRailsStore.shared.usesTiles, let lead = HomeTiles.leadBanner(HomeRailsStore.shared.tiles) else { return }
+        if let row = HomeTileBoard(model).row(lead) { model.request(row.id) }
     }
 
     private var showsBanner: Bool { HomeRailsStore.shared.showBanner }
     /// The rows of the filter in front. Only the whole of Home has Harbor's own ones and the person's arrangement.
     private var slots: [HomeRailsStore.Slot] { filter == .all ? HomeRailsStore.shared.slots(model.visibleRows) : model.visibleRows.map(HomeRailsStore.Slot.row) }
-    private var wantsEpisodes: Bool { HomeRailsStore.shared.newEpisodesOn || HomeRailsStore.shared.comingUpOn }
+    private var wantsEpisodes: Bool {
+        let store = HomeRailsStore.shared
+        if store.usesTiles { return store.tiles.contains { $0.source == HomeRailsStore.OwnRow.newEpisodes.rawValue || $0.source == HomeRailsStore.OwnRow.comingUp.rawValue } }
+        return store.newEpisodesOn || store.comingUpOn
+    }
     private var filters: [HomeFilter] { HomeFilter.allCases.filter { $0 != .anime || !ParentalStore.shared.hidesAnime } }
 
+    /// What the banner at the top shows: the normal Home's, or the first tile when that is one.
+    private struct Top { var isShown: Bool, items: [MetaItem], isWaiting: Bool, resumes: Bool? }
+    private func top(_ tiles: [HomeTile]?, _ board: HomeTileBoard?) -> Top {
+        guard let tiles, let board else { return Top(isShown: showsBanner, items: model.hero, isWaiting: model.isLoading, resumes: nil) }
+        guard let lead = HomeTiles.leadBanner(tiles) else { return Top(isShown: false, items: [], isWaiting: false, resumes: nil) }
+        // Studio's banner adds what is being watched by itself, with its place and time left.
+        let mixes = lead.source == HomeTiles.mix, metas = mixes && Studio.on ? (model.hero.isEmpty && model.isLoading ? nil : model.hero) : board.metas(lead)
+        return Top(isShown: true, items: metas ?? [], isWaiting: metas == nil, resumes: mixes)
+    }
+
     /// The big picture with the filter pills a little below it.
-    @ViewBuilder private func studioTop(_ inset: CGFloat) -> some View {
-        if !model.hero.isEmpty, !model.failed, showsBanner {
-            VStack(alignment: .leading, spacing: 14) {
-                StudioHomeHero(featured: model.hero, filter: filter, topInset: inset).studioFade()
-                StudioHomeFilters(filter: $filter, filters: filters)
+    private func studioTop(_ page: GeometryProxy, _ top: Top) -> some View {
+        let insets = page.safeAreaInsets
+        let height = StudioHomeHero.height(on: page.size.height + insets.top + insets.bottom)
+        return VStack(alignment: .leading, spacing: 9) {
+            if !top.items.isEmpty, !model.failed, top.isShown {
+                StudioHomeHero(featured: top.items, filter: filter, topInset: insets.top, resumes: top.resumes, height: height).studioFade()
+            } else if top.isWaiting, top.isShown {
+                // A row's own titles are asked for when its banner comes into view.
+                StudioHeroSkeleton(height: height).onAppear(perform: requestLead)
             }
-        } else {
-            VStack(alignment: .leading, spacing: 28) {
-                if model.isLoading, showsBanner { StudioHeroSkeleton() }
-                StudioHomeFilters(filter: $filter, filters: filters)
-            }
+            StudioHomeFilters(filter: $filter, filters: filters)
         }
+        // The pills belong to the rows under them, so they sit closer than two sections do.
+        .padding(.bottom, 18 - Spacing.section)
     }
 
     private var filterBar: some View {
@@ -462,7 +462,7 @@ struct ContinueCard: View {
             let place = entry.meta.type == "movie" ? nil : p.flatMap { HomeWords.episode(season: $0.season, number: $0.episode, anime: entry.meta.isAnimeRecord) }
             let status = p?.upNext == true ? "Up next" : p.flatMap(HomeWords.left)
             HomeArtCard(meta: entry.meta, picture: entry.meta.widePictureURL, fraction: p.flatMap { $0.upNext ? nil : $0.fraction },
-                        line: HomeWords.line(place, status) ?? entry.meta.studioKind)
+                        line: HomeWords.line(place, status) ?? entry.meta.studioKind, title: entry.name)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel([entry.name, place, p?.episodeTitle, status].compactMap { $0 }.joined(separator: ", "))
                 .accessibilityAddTraits(.isButton)

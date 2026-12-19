@@ -380,6 +380,7 @@ extension PlayerViewModel {
     /// Thumbnails need a seekable, finite stream, and the user's permission.
     private var seekPreviewAllowed: Bool {
         SeekPreviewGenerator.isEnabled && canSeek && !isLive && duration > 30 && !inBackground
+            && !TorrentEngine.shared.owns(currentURL)     // a second reader would jump about in the torrent
     }
 
     /// Call when a scrub starts or moves. Creates the generator on first use.

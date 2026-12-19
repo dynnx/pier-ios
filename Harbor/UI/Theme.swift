@@ -76,7 +76,8 @@ enum Radius {
 enum Spacing {
     /// Horizontal page gutter.
     static let page: CGFloat = 16
-    static var rail: CGFloat { Studio.on ? 14 : 12 }
+    /// Between cards side by side, in a row or a grid.
+    static let rail: CGFloat = 12
     static var section: CGFloat { Studio.on ? 34 : 28 }
 }
 
@@ -117,6 +118,13 @@ extension View {
     /// Standard page background, with the theme's picture behind it when there is one.
     func harborBackground() -> some View { background { ThemeBackdrop() } }
 
+    /// Artwork that runs on under a bar at the side of the screen, where iPhone Duo keeps its tabs. Only for pictures: words and
+    /// buttons stay clear of the bar. The page's `ScrollView` needs `scrollClipDisabled()`, or it cuts the picture off at the bar.
+    func bleedsSideways() -> some View { ignoresSafeArea(.container, edges: .horizontal) }
+
+    /// Keeps the page's margin between a pill in the navigation bar and a bar at the side; the system leaves none there.
+    func clearOfSideBar() -> some View { modifier(SideBarGap()) }
+
     /// For the places that stay dark whatever the theme: the player, Live TV, the manga reader.
     func alwaysDark() -> some View { environment(\.colorScheme, .dark).toolbarColorScheme(.dark, for: .navigationBar, .tabBar) }
 
@@ -127,11 +135,28 @@ extension View {
     }
 }
 
+private struct SideBarGap: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 27.1, *) { Gap(content: content) } else { content }
+    }
+
+    @available(iOS 27.1, *)
+    private struct Gap<Inner: View>: View {
+        let content: Inner
+        @Environment(\.toolbarVerticalEdge) private var edge
+        var body: some View { content.padding(.trailing, edge == .trailing ? Spacing.page : 0) }
+    }
+}
+
 /// The page's colour, and the theme's picture behind it, dimmed so text on top stays readable.
 struct ThemeBackdrop: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
+        picture.overlay { if Studio.on, FestiveStore.shared.snowOn { SnowfallView() } }
+    }
+
+    @ViewBuilder private var picture: some View {
         let store = ThemeStore.shared
         if let art = store.art, let theme = store.custom, (scheme == .light) == theme.isLight {
             Color.canvas

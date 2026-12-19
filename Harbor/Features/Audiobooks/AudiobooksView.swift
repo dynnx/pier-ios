@@ -85,7 +85,7 @@ struct AudiobooksView: View {
                         .frame(width: 130)
                         .contextMenu {
                             Button { opened = t } label: { Label("Details", systemImage: "info.circle") }
-                            if let s = player.place(of: t), !player.isCurrent(t) { Button(role: .destructive) { player.forget(s.id) } label: { Label("Remove from this iPhone", systemImage: "trash") } }
+                            if let s = player.place(of: t), !player.isCurrent(t) { Button(role: .destructive) { player.forget(s.id) } label: { Label("Remove from this \(CastHere.name)", systemImage: "trash") } }
                         }
                     }
                 }

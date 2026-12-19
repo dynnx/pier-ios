@@ -6,13 +6,40 @@ import Foundation
 /// `-debugCloudTest YES`. This file is the same in both apps.
 @MainActor
 enum CloudSelfTest {
+    /// A profile's manga, kept in memory by the rules every app follows.
+    private final class Shelf: LibraryShelf {
+        var removals = LibraryRemovals([:])
+        private var lists: [LibraryTitle.List: [LibraryTitle]] = [:]
+
+        func told(_ list: LibraryTitle.List) -> [LibraryTitle] { (lists[list] ?? []).sorted { $0.at > $1.at } }
+        func put(_ title: LibraryTitle, _ list: LibraryTitle.List) {
+            lists[list] = (lists[list] ?? []).filter { Set($0.names).isDisjoint(with: title.names) } + [title]
+        }
+        func drop(_ anilistID: Int, _ list: LibraryTitle.List) {
+            for title in told(list) where title.anilistID == anilistID { for key in title.keys(list) { removals.note(key, at: LinkSync.now) } }
+            lists[list]?.removeAll { $0.anilistID == anilistID }
+        }
+        func take(reading: [LibraryTitle], follows: [LibraryTitle], removals: LibraryRemovals, now: Double) {
+            self.removals = removals
+            for (list, news) in [(LibraryTitle.List.reading, reading), (.follow, follows)] {
+                var held = LibraryIndex((lists[list] ?? []).filter { !removals.isGone(list, $0.names, at: $0.at) }) { $0.names }
+                for title in news where !removals.isGone(list, title.names, at: title.at) && !held.held(title.names).contains(where: { $0.at >= title.at }) {
+                    held.remove(title.names)
+                    held.add(title, names: title.names)
+                }
+                lists[list] = held.all
+            }
+        }
+        func names(_ list: LibraryTitle.List) -> [String] { told(list).map(\.title).sorted() }
+    }
+
     /// A device: its profiles, and for each of them what is in its stores.
     private final class Device: CloudHome {
         var profiles: [CloudProfile]
         let firstID: String
         var activeID: String
         let ages = [3, 5, 7, 9, 12]
-        var firstCanBeKid = true, isSettling = false
+        var firstCanBeKid = true, isSettling = false, asksWho = true
         var held: [String: [String: LinkValue]] = [:]
         private var books: [String: LinkBook] = [:]
         private var tables: [String: LinkTable] = [:]
@@ -34,6 +61,15 @@ enum CloudSelfTest {
                                                        sealKey: { self.sealKept }, setSealKey: { self.sealKept = $0 }))
         }
         var isTokenKept: Bool { token != nil }
+        private var shelves: [String: Shelf] = [:]
+        /// Profiles whose manga stays out of the account, as a child's does.
+        var withoutLibrary: Set<String> = []
+        var shelf: Shelf {
+            let shelf = shelves[activeID] ?? Shelf()
+            shelves[activeID] = shelf
+            return shelf
+        }
+        func openLibrary() -> (any LibraryShelf)? { withoutLibrary.contains(activeID) ? nil : shelf }
 
         func add(_ profile: CloudProfile) -> String? {
             var new = profile
@@ -120,11 +156,67 @@ enum CloudSelfTest {
         _ = await ask("/_reset", .object([:]))
         await choices(github)
         _ = await ask("/_reset", .object([:]))
+        await askingWho(github)
+        _ = await ask("/_reset", .object([:]))
         await trouble(github)
         _ = await ask("/_reset", .object([:]))
         await sealed(github)
+        _ = await ask("/_reset", .object([:]))
+        await library(github)
         small()
         print("[CloudTest] done: \(passed) passed, \(failed) failed")
+    }
+
+    /// Manga files in the gist, whoever's they are: "manga." for what is followed, "manga-read." for places.
+    private static func mangaFiles() async -> [String: LinkValue] {
+        (await ask("/_state").array?.last?["files"]?.object ?? [:]).filter { $0.key.hasPrefix("manga") }
+    }
+
+    private static func library(_ github: CloudGitHub) async {
+        func title(_ al: Int, _ name: String, id: String? = nil, chapter: String? = nil, at: Double = LinkSync.now) -> LibraryTitle {
+            LibraryTitle(id: id, anilistID: al, malID: nil, title: name, cover: nil, at: at,
+                         reading: chapter.map { .init(chapterID: nil, number: $0, label: "Chapter \($0)", page: 0, pages: 0, isDone: true) })
+        }
+        let phone = Device(["Me"], github), tv = Device(["Me"], github)
+        phone.shelf.put(title(1, "One"), .follow)
+        phone.shelf.put(title(1, "One", chapter: "12"), .reading)
+        tv.shelf.put(title(2, "Two"), .follow)
+        await phone.signIn(); await tv.signIn()
+        check(await rounds(phone, tv, phone) == nil, "rounds with a library go through")
+        check(phone.shelf.names(.follow) == ["One", "Two"] && tv.shelf.names(.follow) == ["One", "Two"], "both devices follow what either did")
+        check(tv.shelf.told(.reading).first?.reading?.number == "12", "the place in a manga arrives")
+        check(await mangaFiles().count == 2, "the library has two files of its own: \(await mangaFiles().keys.sorted())")
+
+        tv.shelf.put(title(1, "One", chapter: "13"), .reading)
+        _ = await rounds(tv, phone)
+        check(phone.shelf.told(.reading).first?.reading?.number == "13", "a later chapter follows")
+        phone.shelf.put(title(1, "One", chapter: "2", at: 1000), .reading)
+        _ = await rounds(phone, tv)
+        check(phone.shelf.told(.reading).first?.reading?.number == "13" && tv.shelf.told(.reading).first?.reading?.number == "13", "an older place changes nothing")
+
+        phone.shelf.drop(2, .follow)
+        _ = await rounds(phone, tv, phone)
+        check(phone.shelf.names(.follow) == ["One"] && tv.shelf.names(.follow) == ["One"], "a title taken off is off everywhere")
+        try? await Task.sleep(for: .milliseconds(5))
+        tv.shelf.put(title(2, "Two"), .follow)
+        _ = await rounds(tv, phone)
+        check(phone.shelf.names(.follow) == ["One", "Two"], "and can be followed again")
+
+        // A library brought over from another app, in one go.
+        let now = LinkSync.now
+        for n in 0..<1500 { phone.shelf.put(title(1000 + n, "Brought \(n)", at: now - Double(n)), .follow) }
+        check(await rounds(phone, tv) == nil, "a long library goes through")
+        check(tv.shelf.told(.follow).count == 1502, "all of it arrives: \(tv.shelf.told(.follow).count)")
+        let before = await mangaFiles()
+        _ = await rounds(phone, tv, phone)
+        check(await mangaFiles() == before, "and then it settles")
+
+        let kid = Device(["Me"], github)
+        kid.withoutLibrary = [kid.activeID]
+        kid.shelf.put(title(9, "Private"), .follow)
+        await kid.signIn()
+        _ = await rounds(kid, phone)
+        check(kid.shelf.names(.follow) == ["Private"] && !phone.shelf.names(.follow).contains("Private"), "a profile that keeps its manga here neither gets nor gives any")
     }
 
     private static func signingIn(_ github: CloudGitHub) async {
@@ -189,6 +281,27 @@ enum CloudSelfTest {
         check(phone.named("Dyn") != nil && tv.named("Dyn") == nil, "the first profile leaves only the device it was deleted on")
         let text = String(decoding: (await file(CloudFile.rosterName) ?? .null).data, as: UTF8.self)
         check(!text.lowercased().contains("pin\""), "no PIN in the list of profiles")
+    }
+
+    /// "Use on all my devices": an order each device follows once.
+    private static func askingWho(_ github: CloudGitHub) async {
+        let phone = Device(["Dyn", "Mia"], github), tv = Device(["Dyn", "Mia"], github)
+        await phone.signIn(); await tv.signIn()
+        _ = await rounds(phone, tv, phone)
+        phone.asksWho = false
+        _ = await rounds(phone, tv)
+        check(tv.asksWho, "the switch alone stays on its device")
+        if let i = tv.profiles.firstIndex(where: { $0.name == "Mia" }) { tv.profiles[i].age = 7; tv.activeID = tv.profiles[i].id }
+        phone.cloud.askEverywhere()
+        _ = await rounds(phone, tv)
+        check(!tv.asksWho, "the order arrives, also while a child is watching")
+        tv.asksWho = true
+        tv.restart()
+        _ = await rounds(tv, phone, tv)
+        check(tv.asksWho && !phone.asksWho, "a change made afterwards stays, also after a restart")
+        tv.cloud.askEverywhere()
+        _ = await rounds(tv, phone)
+        check(phone.asksWho, "and the newest order wins")
     }
 
     private static func choices(_ github: CloudGitHub) async {

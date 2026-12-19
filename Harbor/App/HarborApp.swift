@@ -100,6 +100,24 @@ final class AppRouter {
             default: mangaPath.append(MangaCollectionsRoute())
             }
         case "linktest": Task { await LinkSelfTest.run() }
+        case "comicstest": ComicsSelfTest.run()
+        case "communitytest":
+            // `-communityOpen YES` leaves the video site in place and shows the page of the first video it found.
+            CommunitySelfTest.opens = UserDefaults.standard.bool(forKey: "communityOpen") ? { self.homePath.append($0) } : nil
+            Task { await CommunitySelfTest.run() }
+        case "importtest": Task { await ImportSelfTest.run() }
+        case "hometest": Task { await HomeTilesSelfTest.run() }
+        case "voicetest": Task { await SublingVoiceSelfTest.run() }
+        case "shadertest": Anime4KSelfTest.run()
+        case "youtubetest": YouTubeSelfTest.run()
+        case "torrenttest": TorrentEngineSelfTest.run()
+        case "sintel": TorrentEngineSelfTest.playSintel()
+        case "readtest": Task { await ReadAloudSelfTest.run() }
+        case "readbook": Task { try? await Task.sleep(for: .seconds(2)); ReadAloudSelfTest.openBook() }
+        case "mangaimport":
+            // `-debugImportFile <path>` starts with that backup.
+            tab = .manga
+            mangaPath.append(MangaImportRoute())
         case "cloudtest": Task { await CloudSelfTest.run() }
         case "updatetest": Task { await UpdateSelfTest.run() }
         case "kids": tab = .discover; discoverPath.append(KidsRoute())
@@ -261,7 +279,14 @@ struct PlayerCover: ViewModifier {
     func body(content: Content) -> some View {
         @Bindable var presenter = PlayerPresenter.shared
         content.fullScreenCover(item: $presenter.current) { request in
-            PlayerScreen(request: request).alwaysDark()
+            Group {
+                if let video = request.youTubeID {
+                    YouTubeScreen(request: request, videoID: video).id(request.url)
+                } else {
+                    PlayerScreen(request: request)
+                }
+            }
+                .alwaysDark()
                 .defaultAppStorage(ProfileSpace.current.defaults)
         }
     }
@@ -308,7 +333,7 @@ struct RootView: View {
                 }
                 .transition(.opacity)
             }
-            if FestiveStore.shared.snowOn { SnowfallView() }
+            if FestiveStore.shared.snowOn, !Studio.on { SnowfallView() }
         }
         .harborUpdateOffer()
         .sheet(item: $router.sheet) { sheet in
@@ -380,6 +405,8 @@ struct RootView: View {
         }
         .task {
             #if DEBUG
+            await DebridPretend.linkKeys()
+            await CommunitySelfTest.putDebugExtension()
             router.applyDebugRoute()
             #endif
             ForeignAddons.shared.syncNovels()
@@ -451,9 +478,10 @@ extension View {
             .navigationDestination(for: MangaSummary.self) { MangaDetailView(manga: $0) }
             .navigationDestination(for: AniListMangaRoute.self) { MangaDetailView(entry: $0.entry) }
             .navigationDestination(for: MangaSourceRoute.self) { MangaSourceBrowseView(server: $0.server) }
-            .navigationDestination(for: MangaNameRoute.self) { MangaOtherSourcesView(title: $0.title) }
+            .navigationDestination(for: MangaNameRoute.self) { MangaOtherSourcesView(title: $0.title, isComic: $0.isComic) }
             .navigationDestination(for: MangaHistoryRoute.self) { _ in MangaHistoryView() }
             .navigationDestination(for: MangaBookmarksRoute.self) { _ in MangaBookmarksView() }
+            .navigationDestination(for: MangaImportRoute.self) { _ in MangaImportView() }
             .navigationDestination(for: MangaCollectionsRoute.self) { _ in MangaCollectionsView() }
             .navigationDestination(for: MangaUniverse.self) { MangaUniverseView(universe: $0) }
             .navigationDestination(for: MangaCollectionList.self) { MangaCollectionListView(list: $0) }
@@ -462,6 +490,8 @@ extension View {
             .navigationDestination(for: MangaDownloadsRoute.self) { _ in MangaDownloadsView() }
             .navigationDestination(for: TMDBGridRoute.self) { TMDBGridView(route: $0) }
             .navigationDestination(for: AnimeGridRoute.self) { AnimeGridView(route: $0) }
+            .navigationDestination(for: HomeFolderRoute.self) { HomeFolderView(route: $0) }
+            .navigationDestination(for: HomePageRoute.self) { $0.destination }
             .metadataDestinations()
             .navigationDestination(for: BrowseRoute.self) { $0.destination }
             .navigationDestination(for: KidsRoute.self) { _ in KidsView() }

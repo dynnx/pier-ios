@@ -78,7 +78,7 @@ final class MangaBrowseModel {
                     await MainActor.run { if self?.generation == gen { self?.canPage = !result.isEmpty } }
                 } else if q.isEmpty {
                     result = try await client.mergedPopular(refresh: refresh)
-                    if client is MangaDexClient || client is any OwnServerFiles || client is ForeignMangaClient { await MainActor.run { if self?.generation == gen { self?.canPage = !result.isEmpty } } }
+                    if client is MangaDexClient || client is FreeComicsSource || client is any OwnServerFiles || client is ForeignMangaClient { await MainActor.run { if self?.generation == gen { self?.canPage = !result.isEmpty } } }
                 } else {
                     // Every source answers on its own; show each one's results as they land.
                     await MainActor.run { if self?.generation == gen { self?.items = [] } }
@@ -112,7 +112,7 @@ final class MangaBrowseModel {
     /// Next page of a single source's listing (merged popular, categories and all-source search do not page).
     func loadMoreIfNeeded(after item: MangaSummary) {
         guard canPage, !isLoading, !isLoadingMore, item.id == items.last?.id,
-              let client, let tag = selectedTag?.id ?? (client is MangaDexClient ? "md:popular" : client is any OwnServerFiles ? "" : client is ForeignMangaClient ? ForeignMangaClient.popular : nil) else { return }
+              let client, let tag = selectedTag?.id ?? (client is MangaDexClient ? "md:popular" : client is any OwnServerFiles || client is FreeComicsSource ? "" : client is ForeignMangaClient ? ForeignMangaClient.popular : nil) else { return }
         let gen = generation
         let q = trimmedQuery
         let offset = items.count
@@ -135,7 +135,9 @@ struct MangaView: View {
     @State private var searchTask: Task<Void, Never>?
     @State private var showFilters = false
     @State private var isRolling = false
+    @State private var comicWords = ""
     @Environment(AppRouter.self) private var router
+    private let comics = Comics.shared
     private let store = MangaStore.shared
     private let lists = AniListLibrary.shared
 
@@ -159,29 +161,38 @@ struct MangaView: View {
 
     private var online: some View {
         @Bindable var model = model
+        let isComics = comics.side == .comics
+        let words = isComics ? $comicWords : $model.query, prompt = isComics ? "Search comics" : "Search all manga"
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: Spacing.section) {
                 if Studio.on {
                     VStack(spacing: 12) {
                         StudioPageHeader(title: "Manga") { MangaMenu() }
-                        ReadingSearchField(prompt: "Search all manga", text: $model.query, onSubmit: { searchTask?.cancel(); model.reload() })
+                        sides
+                        ReadingSearchField(prompt: prompt, text: words, onSubmit: submit)
                             .padding(.horizontal, Spacing.page)
                     }
                     .padding(.bottom, -8)
+                } else { sides }
+                if isComics { ComicsView(query: comicWords) } else {
+                    if model.query.isEmpty {
+                        MangaRecommendedCard()
+                        shelves
+                        filters
+                    }
+                    grid
                 }
-                if model.query.isEmpty {
-                    MangaRecommendedCard()
-                    shelves
-                    filters
-                }
-                grid
             }
             .padding(.top, Studio.on ? 0 : 8).padding(.bottom, 40)
         }
-        .readingSearchable($model.query, prompt: "Search all manga")
+        .readingSearchable(words, prompt: prompt)
         .autocorrectionDisabled()
         .textInputAutocapitalization(.never)
-        .onSubmit(of: .search) { searchTask?.cancel(); model.reload() }
+        .onSubmit(of: .search, submit)
+        .onChange(of: comics.side) { _, side in
+            // What was typed goes along to the other side.
+            if side == .comics { comicWords = model.query } else if model.query != comicWords { model.query = comicWords }
+        }
         .onChange(of: model.query) {
             // Search as you type, but only once typing pauses: every search asks each source.
             searchTask?.cancel()
@@ -211,9 +222,21 @@ struct MangaView: View {
         .sheet(isPresented: $showFilters) { MangaFilterSheet(model.filter) { model.select($0) } }
     }
 
+    /// Comics are searched as they are typed, each source on its own.
+    private func submit() {
+        guard comics.side == .manga else { return }
+        searchTask?.cancel()
+        model.reload()
+    }
+
+    private var sides: some View {
+        HarborSegments("Show", selection: Binding(get: { comics.side }, set: { comics.side = $0 }), options: ReadingSide.allCases.map { ($0, $0.title) })
+            .padding(.horizontal, Spacing.page)
+    }
+
     @ViewBuilder
     private var shelves: some View {
-        MangaOwnShelf().studioRise(1)
+        MangaOwnShelf(side: .manga).studioRise(1)
         MangaUpdatesRail().studioRise(2)
         let picks = MangaPicks.shared.entries
         if !picks.isEmpty {
@@ -229,7 +252,7 @@ struct MangaView: View {
             var f = model.filter
             f.minScore = max(f.minScore, 73)
             f.sort = "POPULARITY_DESC"
-            let mine = Set(lists.manga.map(\.id) + store.progress.compactMap { MangaTracking.shared.links[$0.id]?.anilistId })
+            let mine = Set(lists.manga.map(\.id) + store.progress.compactMap { MangaTracking.shared.anilistId($0.id) })
             // A narrow filter may have a single page.
             for page in [Int.random(in: 1...12), 1] {
                 let found = (try? await AniListStore.shared.mangaPage(f, page: page))?.entries.filter { !mine.contains($0.id) && $0.mediaStatus != "NOT_YET_RELEASED" } ?? []
@@ -281,6 +304,7 @@ struct MangaView: View {
         } else if let error = model.error {
             EmptyStateView(symbol: "wifi.exclamationmark", title: "Couldn't load", message: error, actionTitle: "Try again") { model.reload() }
                 .padding(.top, 30)
+            SiteCheckRows(message: error) { model.reload() }
         } else {
             EmptyStateView(symbol: "books.vertical", title: model.query.isEmpty ? "Nothing here yet" : "No results",
                            message: model.query.isEmpty ? "Pull down to load the list again." : "No title matched your search. Try its original name.")
@@ -319,10 +343,12 @@ struct MangaItemLink: View {
 struct MangaMenu: View {
     @State private var showServers = false
     @State private var showExtensions = false
+    @State private var showImport = false
 
     var body: some View {
         Menu {
             Button { showExtensions = true } label: { Label("Add extensions", systemImage: "puzzlepiece.extension") }
+            Button { showImport = true } label: { Label("Import from another app", systemImage: "square.and.arrow.down") }
             Divider()
             NavigationLink(value: MangaHistoryRoute()) { Label("Your reading", systemImage: "clock") }
             NavigationLink(value: MangaBookmarksRoute()) { Label("Bookmarks", systemImage: "bookmark") }
@@ -333,7 +359,8 @@ struct MangaMenu: View {
             if Studio.on, !OfflineMode.shared.isOn { StudioIcon(symbol: "ellipsis") } else { Image(systemName: "ellipsis.circle") }
         }
         .accessibilityLabel("Manga options")
-        .sheet(isPresented: $showExtensions) { MangaExtensionsSheet().presentationBackground(Color.canvas) }
+        .sheet(isPresented: $showExtensions) { MangaExtensionsSheet(kinds: Comics.shared.side == .comics ? [.comics, .manga] : [.manga, .comics]).presentationBackground(Color.canvas) }
+        .sheet(isPresented: $showImport) { MangaImportSheet().presentationBackground(Color.canvas) }
         .sheet(isPresented: $showServers) {
             NavigationStack { MangaServersView().harborDestinations() }.presentationBackground(Color.canvas)
         }
@@ -402,6 +429,7 @@ struct MangaSourceBrowseView: View {
                 EmptyStateView(symbol: "wifi.exclamationmark", title: "Couldn't load", message: error,
                                actionTitle: "Try again") { model.reload(refresh: true) }
                     .padding(.top, 30)
+                SiteCheckRows(message: error) { model.reload(refresh: true) }
             } else {
                 EmptyStateView(symbol: "books.vertical", title: model.query.isEmpty ? "Nothing here yet" : "No results",
                                message: model.query.isEmpty
@@ -522,7 +550,7 @@ struct MangaAddServerView: View {
             } header: {
                 SettingsHeader("Server address")
             } footer: {
-                Text("The address of your Suwayomi server, as you would open it in a browser. It has to be reachable from this phone.")
+                Text("The address of your Suwayomi server, as you would open it in a browser. It has to be reachable from this \(CastHere.name).")
             }
             .readingRows()
             Section {
@@ -598,13 +626,14 @@ struct MangaServersView: View {
             Section {
                 ForEach(store.servers) { s in
                     let version = MangaExtensionStore.shared.installed.first { $0.serverId == s.id }?.manifest.version
-                    Group {
+                    VStack(alignment: .leading, spacing: 4) {
                         // Seanime's extensions can be searched but have no lists of their own.
                         if version != nil { sourceRow(s, "Extension · v" + (version ?? "")) }
                         else { NavigationLink(value: MangaSourceRoute(server: s)) { sourceRow(s, s.baseUrl) } }
+                        SourceHoldsPicker(sourceID: s.id).font(.system(size: 14)).foregroundStyle(Color.inkMuted)
                     }
                     .swipeActions {
-                        if s.id != MangaDexClient.serverId {
+                        if s.id != MangaDexClient.serverId, s.id != FreeComicsSource.serverId {
                             Button(role: .destructive) { store.removeServer(s.id) } label: { Label("Remove", systemImage: "trash") }
                         }
                     }
@@ -612,12 +641,13 @@ struct MangaServersView: View {
             } header: {
                 SettingsHeader("Your sources")
             } footer: {
-                Text("Every title's page shows which of these have it. The one you pick there is tried first next time.")
+                Text("Every title's page shows which of these have it. The one you pick there is tried first next time. Holds says whether a source is used for manga, comics or both.")
             }
             .readingRows()
             Section {
                 Toggle("MangaDex", isOn: $store.usesMangaDex)
-                NavigationLink { MangaExtensionsView() } label: {
+                Toggle("Free comics", isOn: $store.usesFreeComics)
+                NavigationLink { MangaExtensionsView(kinds: Comics.shared.side == .comics ? [.comics, .manga] : [.manga, .comics]) } label: {
                     HStack {
                         Label("Extensions", systemImage: "puzzlepiece.extension")
                         Spacer()
@@ -627,6 +657,7 @@ struct MangaServersView: View {
                 }
                 Button { showAdd = true } label: { Label("Add a Suwayomi server", systemImage: "plus") }
                 NavigationLink { OwnServersView(manga: true) } label: { Label("Komga, Kavita or OPDS", systemImage: "books.vertical") }
+                NavigationLink { MangaImportView() } label: { Label("Import from another app", systemImage: "square.and.arrow.down") }
             } header: {
                 SettingsHeader("Add or remove")
             } footer: {

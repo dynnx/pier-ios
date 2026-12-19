@@ -506,6 +506,7 @@ struct SportsHeroCard: View {
 
 /// "Your teams" on Harbor's Home: the next or current game of each followed team.
 struct SportsHomeRail: View {
+    @Environment(\.homeRowName) private var rowName
     @State private var board = SportsBoardStore.shared
     @State private var favorites = SportsFavoritesStore.shared
 
@@ -522,7 +523,7 @@ struct SportsHomeRail: View {
     var body: some View {
         if !favorites.teams.isEmpty {
             VStack(alignment: .leading, spacing: Studio.on ? Studio.headerGap : 10) {
-                SectionHeader(title: HomeRailsStore.shared.title(.teams), destination: SportsRoute.hub)
+                SectionHeader(title: rowName ?? HomeRailsStore.shared.title(.teams), destination: SportsRoute.hub)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: Studio.on ? Studio.cardGap : Spacing.rail) {
                         ForEach(games, id: \.uid) { game in

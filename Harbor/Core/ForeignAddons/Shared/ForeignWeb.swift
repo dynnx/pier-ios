@@ -11,6 +11,16 @@ struct ForeignError: LocalizedError, Equatable {
     var errorDescription: String? { message }
 }
 
+/// What a site gave the person using Harbor after it checked on them, for requests to that site.
+struct ForeignWebTicket: Sendable {
+    var cookies: [HTTPCookie], userAgent: String
+}
+/// Knows the sites that check on their visitors first. Without one, such a site is just an error.
+protocol ForeignWebGate: Sendable {
+    func ticket(for url: URL) -> ForeignWebTicket?
+    func refusal(_ http: HTTPURLResponse) -> String?
+}
+
 /// The web as an add-on sees it: public addresses only, small answers only, and cookies of its own.
 final class ForeignWeb: @unchecked Sendable {
     enum Redirect: String { case follow, manual, error }
@@ -46,6 +56,7 @@ final class ForeignWeb: @unchecked Sendable {
     private let session: URLSession
     private let permits: @Sendable (URL) -> Bool
     private let limit: Int
+    private let gate: (any ForeignWebGate)?
     private static let lookups: OperationQueue = {
         let q = OperationQueue()
         q.maxConcurrentOperationCount = 6
@@ -54,8 +65,9 @@ final class ForeignWeb: @unchecked Sendable {
     }()
 
     /// `permits` lets an address through that isn't public. Only tests with a server on this machine use it.
-    init(limit: Int = ForeignWeb.limit(""), permits: @escaping @Sendable (URL) -> Bool = { _ in false }) {
+    init(limit: Int = ForeignWeb.limit(""), gate: (any ForeignWebGate)? = nil, permits: @escaping @Sendable (URL) -> Bool = { _ in false }) {
         self.limit = limit
+        self.gate = gate
         let c = URLSessionConfiguration.ephemeral
         c.httpMaximumConnectionsPerHost = 6
         c.timeoutIntervalForResource = 60
@@ -77,6 +89,7 @@ final class ForeignWeb: @unchecked Sendable {
             if name.lowercased() == "cookie" { req.httpShouldHandleCookies = false }
         }
         if r.allows != nil { req.httpShouldHandleCookies = false }
+        if let ticket = gate?.ticket(for: url) { Self.show(ticket, on: &req, keptBy: session.configuration.httpCookieStorage) }
         let reads = req.httpMethod == "GET" || req.httpMethod == "HEAD"
         if !reads { req.httpBody = r.body }
         var answer = try await load(req, r)
@@ -86,6 +99,17 @@ final class ForeignWeb: @unchecked Sendable {
             answer = try await load(req, r)
         }
         return answer
+    }
+
+    /// The ticket goes with the browser it was given to. Cookies the add-on sends itself stay beside it.
+    static func show(_ ticket: ForeignWebTicket, on req: inout URLRequest, keptBy storage: HTTPCookieStorage?) {
+        req.setValue(ticket.userAgent, forHTTPHeaderField: "User-Agent")
+        if req.httpShouldHandleCookies, let storage { return ticket.cookies.forEach(storage.setCookie) }
+        let names = Set(ticket.cookies.map(\.name))
+        let own = (req.value(forHTTPHeaderField: "Cookie") ?? "").split(separator: ";").map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { c in !c.isEmpty && !names.contains(String(c.prefix { $0 != "=" })) }
+        req.httpShouldHandleCookies = false
+        req.setValue((own + ticket.cookies.map { "\($0.name)=\($0.value)" }).joined(separator: "; "), forHTTPHeaderField: "Cookie")
     }
 
     private func load(_ req: URLRequest, _ r: Request) async throws -> Answer {
@@ -99,6 +123,7 @@ final class ForeignWeb: @unchecked Sendable {
         let (data, http) = try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { loader.begin(task, $0) }
         } onCancel: { loader.stop(task, CancellationError()) }
+        if let refusal = gate?.refusal(http) { throw ForeignError(message: refusal) }
         var headers: [String: String] = [:]
         for (k, v) in http.allHeaderFields {
             let name = "\(k)".lowercased()

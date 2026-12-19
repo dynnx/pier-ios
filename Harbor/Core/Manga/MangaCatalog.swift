@@ -62,7 +62,7 @@ enum MangaCatalog {
                 do { found.page = try await AniListStore.shared.mangaPage(search: text, page: 1) } catch { found.failure = error }
                 if !Task.isCancelled { update(found.items) }
             }
-            for server in MangaStore.shared.servers {
+            for server in MangaStore.shared.mangaSources {
                 guard let client = MangaStore.shared.client(for: server.id) else { continue }
                 group.addTask { @MainActor in
                     let box = MangaHits()
@@ -95,7 +95,7 @@ enum MangaCatalog {
             let ids = Set(listed.map(\.id))
             var extra: [MangaItem] = []
             let strict = !ParentalStore.shared.allowsAdult && page != nil
-            for server in MangaStore.shared.servers {
+            for server in MangaStore.shared.mangaSources {
                 // Nobody vouches for what only an extension has, so adult content being off leaves it out.
                 if strict, server.id.hasPrefix(MangaExtensionStore.prefix) || server.id.hasPrefix(ForeignAddons.mangaPrefix) { continue }
                 for m in hits[server.id] ?? [] {
@@ -237,7 +237,9 @@ final class MangaSourcesModel {
         generation += 1
         let gen = generation
         firstHit = nil
-        rows = MangaStore.shared.servers.map { Row(server: $0) }
+        // Comics sources have no manga to find, but a title already matched to one stays there.
+        let manga = MangaStore.shared.mangaSources
+        rows = (manga + MangaStore.shared.servers.filter { s in known.contains { $0.serverId == s.id } && !manga.contains(s) }).map { Row(server: $0) }
         await withTaskGroup(of: Void.self) { group in
             for server in rows.map(\.server) {
                 group.addTask { @MainActor [weak self] in

@@ -56,7 +56,7 @@ extension StreamPickerModel {
         let streams = ranked.all.map(\.stream)
         if streams.isEmpty { return nil }
         if streams.contains(where: { $0.infoHash != nil }) {
-            return "These sources are torrents, which only play with a debrid service or a streaming server from Settings."
+            return TorrentEngine.isOn ? TorrentEngine.Problem.wifiOnly.localizedDescription : StreamResolveError.needsTorrents
         }
         return "These sources don't play inside Pier, so pick one to open it."
     }

@@ -25,6 +25,8 @@ struct StudioHeroItem: Identifiable, Equatable {
 struct StudioHero<Top: View, Actions: View>: View {
     let items: [StudioHeroItem]
     var topInset: CGFloat = 0
+    /// Its height under the bar on an iPhone.
+    var compactHeight: CGFloat = 404
     /// What sits over the artwork at the very top, usually the filter pills.
     @ViewBuilder var top: () -> Top
     /// The buttons of one title.
@@ -37,7 +39,7 @@ struct StudioHero<Top: View, Actions: View>: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     private var item: StudioHeroItem? { items.isEmpty ? nil : items[min(index, items.count - 1)] }
-    private var height: CGFloat { sizeClass == .regular ? 520 : 404 }
+    private var height: CGFloat { sizeClass == .regular ? 520 : compactHeight }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -56,7 +58,7 @@ struct StudioHero<Top: View, Actions: View>: View {
         }
         .frame(height: height)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(alignment: .bottom) { artwork }
+        .background(alignment: .bottom) { artwork.bleedsSideways() }
         .contentShape(Rectangle())
         .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { drag in
             guard abs(drag.translation.width) > abs(drag.translation.height) * 1.6, abs(drag.translation.width) > 44 else { return }
@@ -64,6 +66,8 @@ struct StudioHero<Top: View, Actions: View>: View {
             move(drag.translation.width < 0 ? 1 : -1)
         })
         .onChange(of: items.count) { index = min(index, max(items.count - 1, 0)) }
+        // Ready before their turn comes.
+        .task(id: items.map(\.id)) { for item in items where item.logo != nil && !Task.isCancelled { _ = await HomeLogos.image(for: item.meta) } }
         .task(id: "\(items.count)\(isPaused)\(index)") {
             guard !reduceMotion, !isPaused, items.count > 1 else { return }
             try? await Task.sleep(for: .seconds(8))
@@ -85,6 +89,8 @@ struct StudioHero<Top: View, Actions: View>: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
                     .id(item.id).transition(.opacity)
             }
+            // Over the picture, behind the words.
+            if FestiveStore.shared.snowOn { SnowfallView(count: 26, fillsScreen: false) }
         }
         .frame(height: height + topInset - 24)
         .mask {
@@ -94,7 +100,8 @@ struct StudioHero<Top: View, Actions: View>: View {
         }
         .overlay(alignment: .top) {
             // Keeps the bar's buttons and the pills readable on bright artwork.
-            LinearGradient(colors: [.black.opacity(0.5), .clear], startPoint: .top, endPoint: .bottom).frame(height: topInset + 70)
+            LinearGradient(stops: [.init(color: .black.opacity(0.74), location: 0), .init(color: .black.opacity(0.56), location: 0.5), .init(color: .clear, location: 1)],
+                           startPoint: .top, endPoint: .bottom).frame(height: topInset + 100)
         }
         .clipped()
         // Pulling the page down stretches the picture instead of showing a gap above it.
@@ -137,10 +144,15 @@ struct StudioHero<Top: View, Actions: View>: View {
     @ViewBuilder private func name(_ item: StudioHeroItem) -> some View {
         let text = Text(item.title).font(.studio(32, .semibold)).foregroundStyle(Color.ink).lineLimit(2).minimumScaleFactor(0.7)
             .multilineTextAlignment(.leading)
-        if let logo = item.logo {
-            RemoteImage(url: logo, contentMode: .fit, maxPoints: 300) { text.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading) }
+        if item.logo == nil {
+            text
+        } else if ThemeStore.shared.isLight {
+            // The prepared logos below are made for a dark page.
+            RemoteImage(url: item.logo, contentMode: .fit, maxPoints: 300) { text.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading) }
                 .frame(maxWidth: 240, maxHeight: 84, alignment: .bottomLeading)
-        } else { text }
+        } else {
+            StudioHeroLogo(meta: item.meta) { text }
+        }
     }
 
     private var pager: some View {
@@ -167,5 +179,31 @@ struct StudioHero<Top: View, Actions: View>: View {
             }
         }
         .accessibilityElement(children: .contain)
+    }
+}
+
+/// A title's logo without its empty edges, so it starts exactly where the words and buttons do. The name where it has none.
+private struct StudioHeroLogo<Name: View>: View {
+    let meta: MetaItem
+    @ViewBuilder var name: () -> Name
+    @State private var logo: UIImage?
+    @State private var settled = false
+
+    var body: some View {
+        ZStack(alignment: .bottomLeading) {
+            if let logo = logo ?? HomeLogos.cached(meta) {
+                Image(uiImage: logo).resizable().scaledToFit().frame(maxWidth: 240, maxHeight: 84, alignment: .bottomLeading).transition(.opacity)
+            } else if settled {
+                name().transition(.opacity)
+            } else {
+                Color.clear.frame(width: 1, height: 60)
+            }
+        }
+        .task(id: meta.id) {
+            guard HomeLogos.cached(meta) == nil else { return }
+            let found = await HomeLogos.image(for: meta)
+            guard !Task.isCancelled else { return }
+            withAnimation(.studioBase) { logo = found; settled = true }
+        }
     }
 }

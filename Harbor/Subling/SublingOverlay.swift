@@ -26,6 +26,7 @@ final class SublingOverlay: NSObject, SublingTab {
     private let runtime = SublingRuntime.shared
     private let handler = SublingGlueHandler()
     private let ears = SublingEars()
+    private let voice = SublingVoice()
     private(set) var pageReady = false
     private var mediaId: String?
     private var time = 0.0
@@ -84,6 +85,8 @@ final class SublingOverlay: NSObject, SublingTab {
         c.allowsPictureInPictureMediaPlayback = false
         c.userContentController.addUserScript(WKUserScript(source: SublingHarborScript.source, injectionTime: .atDocumentStart,
                                                            forMainFrameOnly: true, in: runtime.world))
+        c.userContentController.addUserScript(WKUserScript(source: SublingSpeakScript.source, injectionTime: .atDocumentStart,
+                                                           forMainFrameOnly: true, in: runtime.world))
         webView = WKWebView(frame: .zero, configuration: c)
         super.init()
         handler.overlay = self
@@ -124,6 +127,7 @@ final class SublingOverlay: NSObject, SublingTab {
         tornDown = true
         subTask?.cancel()
         ears.stop()
+        voice.hush()
         if let engine = vm?.engine {
             engine.set("sub-visibility", true)
             engine.set("secondary-sub-visibility", true)
@@ -210,6 +214,8 @@ final class SublingOverlay: NSObject, SublingTab {
         case "audio":
             // Not ported: cutting a line's sound needs ffmpeg, which the iPhone app doesn't carry.
             return ["error": "Cards made in Pier on iPhone get the picture and the line, without the sound."]
+        case "voice":
+            return await voice.handle(m)
         case "hit":
             let list = (m["rects"] as? [[NSNumber]]) ?? []
             view.rects = list.compactMap { r in

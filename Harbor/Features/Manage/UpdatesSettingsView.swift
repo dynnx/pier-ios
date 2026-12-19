@@ -128,7 +128,7 @@ struct UpdateSheet: View {
                                 .buttonStyle(AccentButtonStyle(quiet: true))
                         }
                         if let missingStore {
-                            Text("\(missingStore) isn't on this iPhone. Download the .ipa, or open the release page.")
+                            Text("\(missingStore) isn't on this \(CastHere.name). Download the .ipa, or open the release page.")
                                 .font(.footnote).foregroundStyle(Color.inkMuted)
                         }
                         Button("Later") { updates.close() }

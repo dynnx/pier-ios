@@ -88,11 +88,12 @@ struct StudioLandscapeCard: View {
 struct StudioCardText: View {
     let title: String
     var detail: String? = nil
+    var titleLines = 1
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.studio(Studio.metaSize, .semibold)).foregroundStyle(Color.ink).lineLimit(1)
-            if let detail, !detail.isEmpty { Text(detail).font(.studio(12)).foregroundStyle(Color.inkSubtle).lineLimit(1) }
+            Text(title).font(.studio(Studio.metaSize, .semibold)).foregroundStyle(Color.ink).lineLimit(titleLines).multilineTextAlignment(.leading)
+            if let detail, !detail.isEmpty { Text(detail).font(.studio(12)).monospacedDigit().foregroundStyle(Color.inkSubtle).lineLimit(1) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

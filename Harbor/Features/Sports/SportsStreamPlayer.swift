@@ -255,20 +255,28 @@ struct SportsStreamScreen: View {
 // MARK: - Web views
 
 /// One embedded player or chat. Links that lead out of it open in Safari instead of replacing the picture.
-private struct SportsEmbedView: UIViewRepresentable {
+struct SportsEmbedView: UIViewRepresentable {
     enum Page: Equatable {
         case player(SportsWebVideo.Kind, muted: Bool = false)
         case chat(login: String)
         case kickChat(channel: String)
     }
     let page: Page
+    /// Hears from YouTube's player how it is doing.
+    var onYouTube: ((YouTubeReport) -> Void)? = nil
+    /// Each one more asks YouTube's player to play, for when it sits there without starting.
+    var nudges = 0
+    #if DEBUG
+    /// `-debugYouTubeHang 1`: so many of the first players never get their picture, as when YouTube's player hangs.
+    private static var hangs = UserDefaults.standard.integer(forKey: "debugYouTubeHang")
+    #endif
 
     /// Twitch only plays inside a page whose address it is told about ("parent"); a local page counts.
     private static let twitchBase = URL(string: "https://localhost/")!
     /// YouTube wants to know which app embeds it.
     private static var youtubeBase: URL { URL(string: "https://\(Bundle.main.bundleIdentifier ?? "harbor.app")/")! }
 
-    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeCoordinator() -> Coordinator { Coordinator(onYouTube: onYouTube) }
 
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
@@ -276,6 +284,7 @@ private struct SportsEmbedView: UIViewRepresentable {
         config.mediaTypesRequiringUserActionForPlayback = []
         config.allowsPictureInPictureMediaPlayback = true
         config.preferences.isElementFullscreenEnabled = true
+        if onYouTube != nil { config.userContentController.add(context.coordinator, name: "youtube") }
         let view = WKWebView(frame: .zero, configuration: config)
         view.isOpaque = false
         view.backgroundColor = .black
@@ -287,14 +296,32 @@ private struct SportsEmbedView: UIViewRepresentable {
         view.scrollView.contentInsetAdjustmentBehavior = .never
         view.navigationDelegate = context.coordinator
         view.uiDelegate = context.coordinator
+        #if DEBUG
+        if onYouTube != nil, Self.hangs > 0 {
+            Self.hangs -= 1
+            let rule = #"[{"trigger":{"url-filter":"googlevideo\\.com"},"action":{"type":"block"}}]"#
+            WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "hang", encodedContentRuleList: rule) { list, error in
+                print("youtube: made to hang, \(error.map { "\($0)" } ?? "rule in place")")
+                if let list { config.userContentController.add(list); view.configuration.userContentController.add(list) }
+                load(view)
+            }
+            return view
+        }
+        #endif
         load(view)
         if case .player(.youtube(let id, _), _) = page { Self.applySponsorBlock(id, to: view) }
         return view
     }
 
-    func updateUIView(_ view: WKWebView, context: Context) {}
+    func updateUIView(_ view: WKWebView, context: Context) {
+        context.coordinator.onYouTube = onYouTube
+        guard context.coordinator.nudges != nudges else { return }
+        context.coordinator.nudges = nudges
+        view.evaluateJavaScript("window.__play&&window.__play()")
+    }
 
     static func dismantleUIView(_ view: WKWebView, coordinator: Coordinator) {
+        view.configuration.userContentController.removeAllScriptMessageHandlers()
         // Stops the sound at once instead of when the view is freed.
         view.pauseAllMediaPlayback()
         view.loadHTMLString("", baseURL: nil)
@@ -322,6 +349,31 @@ private struct SportsEmbedView: UIViewRepresentable {
           if(t>=s[0]&&t<s[1]-0.6&&Math.abs(t-last)>0.4){last=t;
             say({event:'command',func:'seekTo',args:[s[1],true]});
             note.style.opacity=1;setTimeout(function(){note.style.opacity=0;},1800);break;}}
+      });
+    })();
+    </script>
+    """
+
+    /// Passes on what YouTube's iframe API says: state, time, length and errors (101, 150 and 153 mean no embedding).
+    private static let reportScript = """
+    <script>
+    (function(){
+      var f=document.getElementById('yt');
+      function say(m){m.id=1;m.channel='widget';f.contentWindow.postMessage(JSON.stringify(m),'*');}
+      function listen(){say({event:'listening'});say({event:'command',func:'addEventListener',args:['onError']});}
+      window.__play=function(){say({event:'command',func:'playVideo',args:[]});};
+      f.addEventListener('load',function(){listen();setInterval(listen,2000);});
+      window.addEventListener('message',function(e){
+        if(e.source!==f.contentWindow||typeof e.data!=='string')return;
+        var d;try{d=JSON.parse(e.data);}catch(_){return;}
+        var i=d.info,out={};
+        if(d.event==='onError')out.error=typeof i==='number'?i:0;
+        else if(i&&typeof i==='object'){
+          if(typeof i.playerState==='number')out.state=i.playerState;
+          if(typeof i.currentTime==='number')out.time=i.currentTime;
+          if(typeof i.duration==='number')out.duration=i.duration;
+        }
+        window.webkit.messageHandlers.youtube.postMessage(out);
       });
     })();
     </script>
@@ -372,12 +424,22 @@ private struct SportsEmbedView: UIViewRepresentable {
         <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
         <meta name="referrer" content="strict-origin-when-cross-origin">
         <style>html,body{margin:0;height:100%;background:#000;overflow:hidden}iframe{position:fixed;inset:0;width:100%;height:100%;border:0}</style>
-        </head><body><iframe id="yt" src="\(frame)" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>\(isYouTube ? Self.sponsorScript : "")</body></html>
+        </head><body><iframe id="yt" src="\(frame)" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>\(isYouTube ? Self.sponsorScript : "")\(onYouTube != nil ? Self.reportScript : "")</body></html>
         """
         view.loadHTMLString(html, baseURL: base)
     }
 
-    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
+    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
+        var onYouTube: ((YouTubeReport) -> Void)?
+        var nudges = 0
+
+        init(onYouTube: ((YouTubeReport) -> Void)?) { self.onYouTube = onYouTube }
+
+        func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+            guard let body = message.body as? [String: Any] else { return }
+            onYouTube?(YouTubeReport(body))
+        }
+
         /// The embed's own frames may load anything; a tap that would take the whole page elsewhere opens in Safari.
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
             let isMain = action.targetFrame?.isMainFrame ?? true

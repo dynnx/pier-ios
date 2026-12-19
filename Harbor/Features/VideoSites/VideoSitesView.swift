@@ -281,6 +281,7 @@ struct VideoSiteVideoView: View {
     let item: ForeignSiteItem
     @State private var video: ForeignSiteVideo?
     @State private var failure: String?
+    @State private var wantsYouTube = false
     @State private var isStarting = false
     @State private var showsAll = false
     @State private var reload = 0
@@ -295,13 +296,13 @@ struct VideoSiteVideoView: View {
                     Color.elevated.aspectRatio(16 / 9, contentMode: .fit)
                         .overlay { RemoteImage(url: VideoSites.picture(shown.picture ?? item.picture), maxPoints: 900) { Color.elevated } }
                         .overlay {
-                            if video == nil && failure == nil || isStarting { ProgressView().controlSize(.large).tint(.white) } else if video?.choices.isEmpty == false {
+                            if video == nil && failure == nil || isStarting { ProgressView().controlSize(.large).tint(.white) } else if canPlay {
                                 Image(systemName: "play.fill").font(.system(size: 26)).foregroundStyle(.white).frame(width: 68, height: 68).background(.black.opacity(0.55), in: Circle())
                             }
                         }
                         .clipShape(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
                 }
-                .buttonStyle(.plain).disabled(video?.choices.isEmpty != false || isStarting).accessibilityLabel("Play \(shown.name)")
+                .buttonStyle(.plain).disabled(!canPlay || isStarting).accessibilityLabel("Play \(shown.name)")
                 VStack(alignment: .leading, spacing: 8) {
                     if shown.isLive { Badge(text: Studio.on ? "Live" : "LIVE", tint: .danger) }
                     Text(shown.name).font(Studio.on ? .studio(21, .semibold) : .title3.weight(.semibold)).foregroundStyle(Color.ink).fixedSize(horizontal: false, vertical: true)
@@ -309,12 +310,12 @@ struct VideoSiteVideoView: View {
                 }
                 if Studio.on, failure == nil {
                     StudioSplitButton(title: "Play", action: play)
-                        .disabled(video?.choices.isEmpty != false || isStarting).opacity(video?.choices.isEmpty != false || isStarting ? 0.4 : 1)
+                        .disabled(!canPlay || isStarting).opacity(!canPlay || isStarting ? 0.4 : 1)
                 }
                 if let failure {
                     StatusLine(kind: .failure, text: failure)
                     Button("Try again") { reload += 1 }.siteButton()
-                } else if let problem = video?.problem { StatusLine(kind: .info, text: problem) }
+                } else if youTube == nil, let problem = video?.problem { StatusLine(kind: .info, text: problem) }
                 if let person = shown.person ?? item.person { channel(person) }
                 if let about = shown.about?.nilIfEmpty {
                     Text(about).font(Studio.on ? .studio(Studio.labelSize) : .subheadline).foregroundStyle(Color.inkMuted).lineLimit(showsAll ? nil : 4).textSelection(.enabled)
@@ -337,6 +338,10 @@ struct VideoSiteVideoView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task(id: reload) { await load() }
     }
+
+    /// Set once the site's own code has had its turn and found nothing to play in a YouTube video.
+    private var youTube: String? { wantsYouTube || video?.choices.isEmpty == true ? YouTubeVideo.id(ofLink: item.url) : nil }
+    private var canPlay: Bool { video?.choices.isEmpty == false || youTube != nil }
 
     private func line(_ shown: ForeignSiteItem) -> String? {
         [VideoSiteFormat.about(shown, person: false), video?.likes.flatMap { $0 > 0 ? VideoSiteFormat.count($0) + " likes" : nil }, shown.duration.map(VideoSiteFormat.length)]
@@ -364,11 +369,17 @@ struct VideoSiteVideoView: View {
         do {
             if OfflineMode.shared.isOn { throw ForeignError(message: "Pier is in offline mode.") }
             video = try await runner.video(item.url)
-        } catch { if !Task.isCancelled { failure = error.localizedDescription }; return }
+        } catch {
+            guard !Task.isCancelled else { return }
+            guard YouTubeVideo.id(ofLink: item.url) != nil, (error as? ForeignError)?.isOffline != true, !OfflineMode.shared.isOn else { failure = error.localizedDescription; return }
+            wantsYouTube = true
+        }
         if (try? await runner.abilities())?.related == true { await related.load { try await runner.related(item.url) } }
     }
     private func play() {
-        guard let video, let site = store.usable.first(where: { $0.id == siteId }) else { return }
+        guard let site = store.usable.first(where: { $0.id == siteId }) else { return }
+        if let youTube { return store.playYouTube(youTube, video?.item ?? item, from: site) }
+        guard let video else { return }
         isStarting = true
         Task { await store.play(video, from: site); isStarting = false }
     }

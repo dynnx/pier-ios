@@ -149,7 +149,7 @@ struct HarborReceiverSection: View {
                     .contextMenu { Button("Forget", systemImage: "trash", role: .destructive) { receiver.forget(device.id) } }
             }
         } footer: {
-            Text("A TV or computer with Pier can move what it plays to this iPhone while Pier is open here. It asks for a code the first time.")
+            Text("A TV or computer with Pier can move what it plays to this \(CastHere.name) while Pier is open here. It asks for a code the first time.")
         }
         .harborRows()
     }

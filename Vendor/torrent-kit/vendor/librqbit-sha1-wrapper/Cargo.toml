@@ -1,0 +1,14 @@
+[package]
+edition = "2021"
+name = "librqbit-sha1-wrapper"
+version = "4.1.0"
+description = "Common interface around various sha1 implementations used in rqbit torrent client. Changed: uses Apple's CommonCrypto only."
+license = "Apache-2.0"
+repository = "https://github.com/ikatson/rqbit"
+publish = false
+
+[features]
+# Kept because other crates ask for them. Both mean CommonCrypto here.
+default = ["sha1-crypto-hash"]
+sha1-crypto-hash = []
+sha1-ring = []

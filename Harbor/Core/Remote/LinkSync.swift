@@ -200,10 +200,10 @@ enum LinkSync {
     }
 
     /// Items as they came over the network or from disk; a clock ahead of this one is held back.
-    static func items(_ raw: LinkValue?, now: Double) -> [String: LinkItem] {
+    static func items(_ raw: LinkValue?, now: Double, max: Int = maxItems) -> [String: LinkItem] {
         var out: [String: LinkItem] = [:]
         for (key, row) in raw?.object ?? [:] {
-            guard out.count < maxItems else { break }
+            guard out.count < max else { break }
             guard isValid(key), let at = row["at"]?.number, at >= 0, let v = row["v"], fits(key, v) else { continue }
             out[key] = LinkItem(at: min(at.rounded(.down), now), v: v)
         }

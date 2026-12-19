@@ -43,7 +43,7 @@ struct RecordingsView: View {
         List {
             if recorder.isRecording { studioActiveRow.liveFlatRow(top: 14, bottom: 8) }
             if !recorder.recordings.isEmpty {
-                StudioSectionTitle(title: "On this iPhone", caption: recorder.totalBytes.formatted(.byteCount(style: .file))) {
+                StudioSectionTitle(title: "On this \(CastHere.name)", caption: recorder.totalBytes.formatted(.byteCount(style: .file))) {
                     Menu {
                         Button("Delete all recordings", systemImage: "trash", role: .destructive) { showDeleteAll = true }
                     } label: {

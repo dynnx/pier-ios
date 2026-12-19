@@ -27,6 +27,8 @@ struct MangaOwnShelf: View {
         }
     }
 
+    /// Whose titles: a server that holds both is on both sides.
+    let side: ReadingSide
     @AppStorage("manga.ownShelf") private var chosen = Part.reading
     private let store = MangaStore.shared
     private let lists = AniListLibrary.shared
@@ -50,25 +52,27 @@ struct MangaOwnShelf: View {
     }
 
     private func hasTitles(_ part: Part) -> Bool {
-        switch part {
-        case .reading: !ReadingItem.current().isEmpty
-        case .planned: lists.isActive && !lists.entries(.manga, .planning).isEmpty
-        case .finished: lists.isActive && !lists.entries(.manga, .completed).isEmpty
-        case .favourites: !store.favorites.isEmpty
-        case .saved: !MangaDownloads.shared.titles.isEmpty
+        let fits = Comics.shared.sorter(side)
+        return switch part {
+        case .reading: !ReadingItem.current(side).isEmpty
+        case .planned: side == .manga && lists.isActive && !lists.entries(.manga, .planning).isEmpty
+        case .finished: side == .manga && lists.isActive && !lists.entries(.manga, .completed).isEmpty
+        case .favourites: store.favorites.contains { fits($0.summary) }
+        case .saved: MangaDownloads.shared.titles.contains { fits($0.manga) }
         }
     }
 
     @ViewBuilder
     private func shelf(_ part: Part) -> some View {
         switch part {
-        case .reading: ContinueReadingRail(showsTitle: false)
+        case .reading: ContinueReadingRail(showsTitle: false, side: side)
         case .planned: AniListRail(entries: lists.entries(.manga, .planning), caption: Self.length)
         case .finished: AniListRail(entries: lists.entries(.manga, .completed), caption: Self.length)
         case .favourites:
-            rail(store.favorites.map(\.summary), showsFavorite: !Studio.on) { store.server($0.serverId)?.name }
+            rail(store.favorites.map(\.summary).filter(Comics.shared.sorter(side)), showsFavorite: !Studio.on) { store.server($0.serverId)?.name }
         case .saved:
-            let saved = MangaDownloads.shared.titles
+            let fits = Comics.shared.sorter(side)
+            let saved = MangaDownloads.shared.titles.filter { fits($0.manga) }
             let counts = Dictionary(saved.map { ($0.manga.id, $0.chapters.count) }, uniquingKeysWith: max)
             rail(saved.map(\.manga)) { counts[$0.id].map(Self.chapters) }
         }

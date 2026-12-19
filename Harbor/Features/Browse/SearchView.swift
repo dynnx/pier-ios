@@ -31,13 +31,19 @@ struct SearchView: View {
                     studioKinds
                     if kind != .manga { results }
                     if kind == .manga {
-                        Text("Matches from your manga sources show up here.").font(.studio(Studio.metaSize)).foregroundStyle(Color.inkSubtle)
+                        Text("Matches from your manga and comics sources show up here.").font(.studio(Studio.metaSize)).foregroundStyle(Color.inkSubtle)
                             .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Spacing.page)
                     }
-                    if !ParentalStore.shared.hidesAnime, kind == .all || kind == .manga { MangaResultsRail(query: trimmed).padding(.top, Spacing.section) }
+                    if !ParentalStore.shared.hidesAnime, kind == .all || kind == .manga {
+                        MangaResultsRail(query: trimmed).padding(.top, Spacing.section)
+                        ComicsResultsRail(query: trimmed).padding(.top, Spacing.section)
+                    }
                 } else {
                     results
-                    if !ParentalStore.shared.hidesAnime { MangaResultsRail(query: trimmed).padding(.top, Spacing.section) }
+                    if !ParentalStore.shared.hidesAnime {
+                        MangaResultsRail(query: trimmed).padding(.top, Spacing.section)
+                        ComicsResultsRail(query: trimmed).padding(.top, Spacing.section)
+                    }
                 }
             }
             .padding(.top, 8)
@@ -46,7 +52,7 @@ struct SearchView: View {
         .scrollDismissesKeyboard(.immediately)
         .harborBackground()
         .navigationTitle("Search")
-        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Movies, series, anime, manga")
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Movies, series, anime, manga, comics")
         .autocorrectionDisabled()
         .onSubmit(of: .search) {
             model.saveRecent(query)

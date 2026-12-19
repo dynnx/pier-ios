@@ -94,8 +94,8 @@ struct OwnServerError: LocalizedError, Equatable {
     var errorDescription: String? { message }
 
     static let address = OwnServerError(kind: .address, message: "That address isn't valid.")
-    static let unreachable = OwnServerError(kind: .unreachable, message: "Can't reach the server. Check the address, that the server is on, and that this iPhone is on the same network.")
-    static let certificate = OwnServerError(kind: .unreachable, message: "The server's security certificate isn't trusted by this iPhone. Use an address with a valid certificate.")
+    static let unreachable = OwnServerError(kind: .unreachable, message: "Can't reach the server. Check the address, that the server is on, and that this \(CastHere.name) is on the same network.")
+    static let certificate = OwnServerError(kind: .unreachable, message: "The server's security certificate isn't trusted by this \(CastHere.name). Use an address with a valid certificate.")
     static let signIn = OwnServerError(kind: .signIn, message: "The server didn't accept the sign-in. Check the name and password, or the key.")
     static let forbidden = OwnServerError(kind: .forbidden, message: "This account isn't allowed to open that. Change its permissions on the server.")
     static let elsewhere = OwnServerError(kind: .elsewhere, message: "The server pointed to another address, so Pier stopped. Only your own server is contacted.")

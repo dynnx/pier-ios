@@ -95,28 +95,51 @@ extension PlayerPicture {
 }
 
 extension MPVPlayerEngine {
-    func apply(_ picture: PlayerPicture, sharpnessChanged: Bool) {
+    func apply(_ picture: PlayerPicture) {
         set("brightness", String(format: "%.0f", picture.brightness))
         set("contrast", String(format: "%.0f", picture.contrast))
         set("saturation", String(format: "%.0f", picture.saturation))
         set("gamma", String(format: "%.0f", picture.gamma))
         set("hue", String(format: "%.0f", picture.hue))
-        guard sharpnessChanged else { return }
-        if picture.sharpness > 0, let shader = MPVSharpenShader.path {
-            set("glsl-shader-opts", String(format: "harbor_sharpness=%.2f", picture.sharpness))
-            set("glsl-shaders", shader)
-        } else {
-            set("glsl-shaders", "")
-        }
     }
 }
 
 extension PlayerViewModel {
     func setPicture(_ new: PlayerPicture) {
-        let sharpnessChanged = new.sharpness != picture.sharpness
         picture = new
         PlayerPicture.saved = new
-        engine?.apply(new, sharpnessChanged: sharpnessChanged)
+        engine?.apply(new)
+        updateShaders()
+    }
+
+    func setAnime4K(_ choice: Anime4K.Choice) {
+        anime4K = choice
+        updateShaders()
+    }
+
+    var isAnime: Bool { request.media?.isAnime == true }
+
+    /// Upscaling first, then sharpening. Picture in picture draws without the graphics chip, so it shows neither.
+    func updateShaders() {
+        guard let engine else { return }
+        let screen = Double(surfaceLayer?.drawableSize.width ?? 0)
+        var files: [String] = []
+        if let mode = Anime4K.mode(for: anime4K, isAnime: isAnime, source: Double(videoSize.width), screen: screen) {
+            files = Anime4K.chain(mode, best: Anime4K.isBest)
+        }
+        var options = ""
+        if picture.sharpness > 0, let sharpen = MPVSharpenShader.path {
+            files.append(sharpen)
+            options = String(format: "harbor_sharpness=%.2f", picture.sharpness)
+        }
+        if options != shaderOptions {
+            shaderOptions = options
+            engine.set("glsl-shader-opts", options)
+        }
+        // Setting the list again makes mpv build every shader anew.
+        guard files != shaderFiles else { return }
+        shaderFiles = files
+        engine.set("glsl-shaders", files.joined(separator: ":"))
     }
 
     func setDeinterlace(_ on: Bool) {
@@ -173,11 +196,36 @@ struct PicturePanel: View {
                              decrement: { nudge(dial, -dial.step) }, increment: { nudge(dial, dial.step) },
                              reset: abs(value) < 0.001 ? nil : { nudge(dial, -value) })
         }
+        PlayerSectionHeader(title: "Upscaling for anime")
+        PlayerPanelRow(title: "Automatic", detail: automaticDetail, isSelected: vm.anime4K == .automatic) { pick(.automatic) }
+        PlayerPanelRow(title: "Off", detail: nil, isSelected: vm.anime4K == .off) { pick(.off) }
+        ForEach(Anime4K.Mode.allCases) { mode in
+            PlayerPanelRow(title: mode.title, detail: mode.detail, isSelected: vm.anime4K == .mode(mode)) { pick(.mode(mode)) }
+        }
+        Text("Anime4K redraws every frame, so it uses more battery and warms the \(CastHere.name).")
+            .font(.footnote)
+            .foregroundStyle(Color.inkMuted)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
         PlayerSectionHeader(title: "Repair")
         PlayerPanelRow(title: "Fix striped motion", detail: "For older TV recordings (deinterlace)", isSelected: vm.deinterlace) {
             vm.setDeinterlace(!vm.deinterlace)
             Haptics.select()
         }
+    }
+
+    private var automaticDetail: String {
+        guard Anime4K.isOn else { return "As in Settings: off" }
+        guard let mode = Anime4K.automatic(isAnime: vm.isAnime) else {
+            return ProcessInfo.processInfo.isLowPowerModeEnabled ? "As in Settings: off in Low Power Mode" : "As in Settings: off, this is not anime"
+        }
+        return "As in Settings: \(mode.title)"
+    }
+
+    private func pick(_ choice: Anime4K.Choice) {
+        vm.setAnime4K(choice)
+        Haptics.select()
     }
 
     private func nudge(_ dial: PlayerPictureDial, _ delta: Double) {

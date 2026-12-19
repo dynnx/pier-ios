@@ -89,6 +89,33 @@ struct DebridLink: Sendable {
     var filename: String?
 }
 
+#if DEBUG
+/// Tests only: `PIER_PRETEND_DEBRID=http://127.0.0.1:5091` sends every debrid request to parity/pretend-debrid instead of
+/// the real service, and `-debugDebrid rd=good,tb=good` links made-up keys there (`none` unlinks them).
+enum DebridPretend {
+    static let base = ProcessInfo.processInfo.environment["PIER_PRETEND_DEBRID"]?.nilIfBlank
+    private static let hosts = [("https://api.real-debrid.com/rest/1.0", "rd"), ("https://api.torbox.app/v1/api", "tb"),
+                                ("https://api.alldebrid.com", "ad"), ("https://www.premiumize.me/api", "pm"),
+                                ("https://debrid-link.com/api/v2", "dl")]
+
+    static func address(_ real: String) -> String {
+        guard let base, let (host, slug) = hosts.first(where: { real.hasPrefix($0.0) }) else { return real }
+        return "\(base)/\(slug)" + real.dropFirst(host.count)
+    }
+
+    @MainActor static func linkKeys() async {
+        guard base != nil, let wanted = UserDefaults.standard.string(forKey: "debugDebrid") else { return }
+        for service in DebridService.allCases { DebridStore.shared.unlink(service) }
+        for part in wanted.split(separator: ",") {
+            let pair = part.split(separator: "=", maxSplits: 1).map(String.init)
+            guard pair.count == 2, let service = DebridService(rawValue: pair[0]) else { continue }
+            do { try await DebridStore.shared.link(service, key: pair[1]) } catch { print("[debrid] \(service.name): \(error.localizedDescription)") }
+        }
+        print("[debrid] linked", DebridStore.shared.linked.map(\.rawValue))
+    }
+}
+#endif
+
 struct DebridClient: Sendable {
     let service: DebridService
     let key: String
@@ -519,6 +546,10 @@ struct DebridClient: Sendable {
 
     private func send(_ method: String, _ string: String, bearer: Bool, form: [String: String]?,
                       json: [String: Any]? = nil) async throws -> (Data, Int) {
+        var string = string
+        #if DEBUG
+        string = DebridPretend.address(string)
+        #endif
         guard let url = URL(string: string) else { throw DebridError.linkFailure }
         var req = URLRequest(url: url)
         req.httpMethod = method
@@ -688,9 +719,16 @@ enum DebridFilePicker {
         return x == y || x.hasSuffix("/" + y) || y.hasSuffix("/" + x)
     }
 
+    /// The short preview some releases bring along, by its name or its folder.
+    private static func isSample(_ name: String) -> Bool {
+        name.range(of: "(^|[^a-z])samples?([^a-z]|$)", options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
     static func pick(_ files: [Entry], _ hint: DebridFileHint) -> Int? {
-        let videos = files.indices.filter { isVideo(files[$0].name) }
-        guard !videos.isEmpty else { return nil }
+        let all = files.indices.filter { isVideo(files[$0].name) }
+        guard !all.isEmpty else { return nil }
+        // A sample only counts when there is nothing else.
+        let features = all.filter { !isSample(files[$0].name) }, videos = features.isEmpty ? all : features
         // An episode with no season given is taken as season 1 (anime addons often omit it).
         let wanted: (season: Int, episode: Int)? = hint.episode.map { (hint.season ?? 1, $0) }
 
@@ -702,13 +740,12 @@ enum DebridFilePicker {
             // A movie keeps the addon's index when the name gives no answer.
             if idx == nil, wanted == nil { idx = hint.fileIdx }
         }
-        let indexed = idx.flatMap { files.indices.contains($0) && isVideo(files[$0].name) ? $0 : nil }
+        let indexed = idx.flatMap { videos.contains($0) ? $0 : nil }
 
         guard let wanted else {
             if let indexed { return indexed }
             // The main feature.
-            let features = videos.filter { !base(files[$0].name).lowercased().contains("sample") }
-            return (features.isEmpty ? videos : features).max { files[$0].size < files[$1].size }
+            return videos.max { files[$0].size < files[$1].size }
         }
 
         if let indexed, names(files[indexed].name, season: wanted.season, episode: wanted.episode) { return indexed }
@@ -723,7 +760,8 @@ enum DebridFilePicker {
         }
         if let indexed, plausible(indexed) { return indexed }
         if videos.count == 1, plausible(videos[0]) { return videos[0] }
-        return nil
+        // An episode may have the word in its own title.
+        return all.first { names(files[$0].name, season: wanted.season, episode: wanted.episode) }
     }
 }
 

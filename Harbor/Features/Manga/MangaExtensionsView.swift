@@ -2,6 +2,8 @@ import SwiftUI
 
 /// Every extension that was added, for manga, novels, films and shows, and video sites: switch, set up, update, remove, and add more from a link.
 struct MangaExtensionsView: View {
+    /// What the community addons here are for, starting on the first when it isn't everything.
+    var kinds = CommunityKind.allCases
     @State private var showAdd = false
     @State private var isChecking = false
     @State private var busy: Set<String> = []
@@ -19,11 +21,15 @@ struct MangaExtensionsView: View {
                 }
                 .readingRows()
             }
+            Section {
+                NavigationLink { CommunityAddonsView(kinds: kinds, stremio: false) } label: { Text("Community addons") }
+            }
+            .readingRows()
             if isEmpty {
                 Section {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Add extensions made for other apps").font(.headline).foregroundStyle(Color.ink)
-                        Text("Paste the link to an extension, or to a list of them. Pier runs its own book extensions and those for Seanime, Nuvio, Sora, Mangayomi, Aidoku, LNReader and Grayjay. They bring manga, books, novels, streams for films and shows, and video sites.")
+                        Text("Pick one from Community addons, or paste the link to an extension or a list of them. Pier runs its own book extensions and those for Seanime, Nuvio, Sora, Mangayomi, Aidoku, LNReader and Grayjay. They bring manga, books, novels, streams for films and shows, and video sites.")
                             .font(.subheadline).foregroundStyle(Color.inkMuted)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -64,6 +70,7 @@ struct MangaExtensionsView: View {
             FreeLibrarySection(showsAdded: false)
             Section {
                 Button { showAdd = true } label: { Label("Add from a link", systemImage: "plus") }
+                NavigationLink { WorksWithView() } label: { Label("What works with Pier", systemImage: "info.circle") }
                 if !isEmpty {
                     Button {
                         isChecking = true
@@ -152,10 +159,11 @@ struct MangaExtensionsView: View {
 
 /// The extensions list on its own, from the Manga tab's menu.
 struct MangaExtensionsSheet: View {
+    var kinds = CommunityKind.allCases
     @Environment(\.dismiss) private var dismiss
     var body: some View {
         NavigationStack {
-            MangaExtensionsView()
+            MangaExtensionsView(kinds: kinds)
                 .toolbar { ToolbarItem(placement: .topBarLeading) { Button("Done") { dismiss() }.fontWeight(.semibold) } }
         }
         .tint(Color.accent)
@@ -197,6 +205,7 @@ struct MangaExtensionDetail: View {
                     if let d = e.manifest.description?.nilIfEmpty { Text(d).font(.subheadline).foregroundStyle(Color.inkMuted) }
                     if let n = e.manifest.notes?.nilIfEmpty { Text(n).font(.footnote).foregroundStyle(Color.inkMuted) }
                     Toggle("Use this extension", isOn: Binding(get: { e.isEnabled }, set: { store.setEnabled(id, $0) }))
+                    SourceHoldsPicker(sourceID: e.serverId)
                 }
                 .readingRows()
                 if let fields = e.manifest.userConfig?.fields, !fields.isEmpty {

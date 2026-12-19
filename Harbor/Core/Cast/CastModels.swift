@@ -13,7 +13,13 @@ enum CastHere {
     #if os(tvOS)
     static let name = "Apple TV"
     #else
-    static let name = "iPhone"
+    static let name: String = {
+        var info = utsname()
+        uname(&info)
+        let own = withUnsafeBytes(of: &info.machine) { String(decoding: Array($0.prefix(while: { $0 != 0 })), as: UTF8.self) }
+        let machine: String = ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] ?? own
+        return machine.hasPrefix("iPad") ? "iPad" : "iPhone"
+    }()
     #endif
 }
 

@@ -24,16 +24,16 @@ final class MangaPicks {
     var entries: [AniListEntry] { all.isEmpty ? [] : all.filter { [taken = Self.taken] in !taken.contains($0.id) } }
 
     private static var taken: Set<Int> {
-        let store = MangaStore.shared, links = MangaTracking.shared.links
-        return Set((store.progress.map(\.id) + store.favorites.map(\.id)).compactMap { links[$0]?.anilistId } + AniListLibrary.shared.manga.map(\.id))
+        let store = MangaStore.shared, tracking = MangaTracking.shared
+        return Set((store.progress.map(\.id) + store.favorites.map(\.id)).compactMap { tracking.anilistId($0) } + AniListLibrary.shared.manga.map(\.id))
     }
 
     /// The titles to go by: what was read last, favourites, then what the AniList scores say was liked.
     private static var seeds: [Int] {
-        let store = MangaStore.shared, links = MangaTracking.shared.links
+        let store = MangaStore.shared, tracking = MangaTracking.shared
         let liked = AniListLibrary.shared.manga.filter { $0.status != .dropped && ($0.score >= 7 || $0.status == .current) }.sorted { $0.score > $1.score }
         var seen = Set<Int>()
-        let ids = store.progress.prefix(6).compactMap { links[$0.id]?.anilistId } + store.favorites.prefix(6).compactMap { links[$0.id]?.anilistId } + liked.prefix(6).map(\.id)
+        let ids = store.progress.prefix(6).compactMap { tracking.anilistId($0.id) } + store.favorites.prefix(6).compactMap { tracking.anilistId($0.id) } + liked.prefix(6).map(\.id)
         return Array(ids.filter { seen.insert($0).inserted }.prefix(10))
     }
 
@@ -52,10 +52,12 @@ final class MangaPicks {
 
 /// Titles with chapters that came out since the last look.
 struct MangaUpdatesRail: View {
+    var side = ReadingSide.manga
     private let updates = MangaUpdates.shared
 
     var body: some View {
-        let items = updates.unread
+        let fits = Comics.shared.sorter(side)
+        let items = updates.unread.filter { fits($0.manga) }
         if !items.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
                 SectionHeader(title: "New chapters", subtitle: updates.checkedAt.map { "Checked " + $0.formatted(.relative(presentation: .named)) })

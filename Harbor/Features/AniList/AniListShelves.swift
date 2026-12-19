@@ -66,7 +66,7 @@ struct AniListContinueCard: View {
 
     var body: some View {
         if Studio.on {
-            HomeArtCard(meta: entry.meta, picture: (entry.banner ?? entry.cover).flatMap(URL.init(string:)), line: HomeWords.line(entry.nextLabel, "Up next"))
+            HomeArtCard(meta: entry.meta, picture: (entry.banner ?? entry.cover).flatMap(URL.init(string:)), line: HomeWords.line(entry.nextLabel, "Up next"), title: entry.title)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel([entry.title, entry.nextLabel, "Up next", "AniList"].compactMap { $0 }.joined(separator: ", "))
                 .accessibilityAddTraits(.isButton)
@@ -206,10 +206,11 @@ enum ReadingItem: Identifiable {
     }
 
     @MainActor
-    static func current() -> [ReadingItem] {
-        let lists = AniListLibrary.shared
-        return merge(MangaStore.shared.progress, lists.isActive && AniListStore.shared.showOnHome ? lists.continueReading : []) {
-            MangaTracking.shared.links[$0]?.anilistId
+    static func current(_ side: ReadingSide? = nil) -> [ReadingItem] {
+        let lists = AniListLibrary.shared, progress = MangaStore.shared.progress
+        let mine = side.map { s in let fits = Comics.shared.sorter(s); return progress.filter { fits($0.summary) } } ?? progress
+        return merge(mine, side != .comics && lists.isActive && AniListStore.shared.showOnHome ? lists.continueReading : []) {
+            MangaTracking.shared.anilistId($0)
         }
     }
 }
@@ -217,16 +218,20 @@ enum ReadingItem: Identifiable {
 struct ContinueReadingRail: View {
     /// Off where something above the shelf already names it.
     var showsTitle = true
+    /// Only manga or only comics; both without it.
+    var side: ReadingSide?
     @Environment(AppRouter.self) private var router
+    @Environment(\.homeRowName) private var rowName
+    @Environment(\.posterWidth) private var posterWidth
     @State private var editing: AniListEntry?
     private let store = MangaStore.shared
 
     var body: some View {
-        let items = Array(ReadingItem.current().prefix(MangaStore.continueLimit))
+        let items = Array(ReadingItem.current(side).prefix(MangaStore.continueLimit))
         if !items.isEmpty {
             VStack(alignment: .leading, spacing: Studio.on ? Studio.headerGap : 10) {
                 if showsTitle {
-                    SectionHeader(title: HomeRailsStore.shared.title(.reading), subtitle: Studio.on ? "Manga, books and light novels" : nil)
+                    SectionHeader(title: rowName ?? HomeRailsStore.shared.title(.reading))
                 }
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: Spacing.rail) {
@@ -234,7 +239,7 @@ struct ContinueReadingRail: View {
                             switch item {
                             case .local(let e): local(e)
                             case .anilist(let e):
-                                AniListLink(entry: e) { AniListCard(entry: e, caption: "Chapter \(e.nextNumber)") }
+                                AniListLink(entry: e) { AniListCard(entry: e, width: posterWidth, caption: "Chapter \(e.nextNumber)") }
                                     .contextMenu {
                                         AniListMenu(entry: e) { editing = e }
                                         Button(role: .destructive) { AniListLibrary.shared.hide(e) } label: {
@@ -247,6 +252,8 @@ struct ContinueReadingRail: View {
                     .padding(.horizontal, Spacing.page)
                 }
                 .scrollClipDisabled()
+                // A lazy row can measure as nothing while Home is still filling up, and then stays empty.
+                .frame(minHeight: Studio.on ? posterWidth * 1.5 : nil)
             }
             .sheet(item: $editing) { AniListEditor(entry: $0) }
         }
@@ -259,7 +266,7 @@ struct ContinueReadingRail: View {
     }
 
     private func local(_ e: MangaProgressEntry) -> some View {
-        let card = MangaCard(manga: e.summary, width: 118,
+        let card = MangaCard(manga: e.summary, width: posterWidth,
                              caption: caption(e),
                              fraction: e.fraction)
         return Group {

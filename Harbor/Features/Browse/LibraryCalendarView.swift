@@ -35,6 +35,8 @@ struct LibraryCalendarView: View {
                 .padding(.bottom, 28)
             }
             .libraryScroll()
+            // Before the inset, or the strip of days gets a pull to refresh of its own.
+            .refreshable { await load(force: true) }
             .safeAreaInset(edge: .top, spacing: 0) {
                 if !days.isEmpty {
                     StudioCalendarBar(days: days, asMonth: asMonth, anchor: $anchor) { day in
@@ -43,7 +45,6 @@ struct LibraryCalendarView: View {
                     .libraryPinned()
                 }
             }
-            .refreshable { await load(force: true) }
             .task(id: CalendarModel.followKey(followed)) { await load() }
             .task(id: model.feeds) { await model.loadFeeds() }
         }
@@ -117,6 +118,8 @@ struct LibraryCalendarView: View {
                     }
                 } else { standIn(followed) }
             }
+            // Before the inset, or the strip of days gets a pull to refresh of its own.
+            .refreshable { await load(force: true) }
             .safeAreaInset(edge: .top, spacing: 0) {
                 VStack(spacing: 4) {
                     controls
@@ -129,7 +132,6 @@ struct LibraryCalendarView: View {
                 }
                 .background(Color.canvas)
             }
-            .refreshable { await load(force: true) }
             .task(id: CalendarModel.followKey(followed)) { await load() }
             .task(id: model.feeds) { await model.loadFeeds() }
             .onChange(of: days.first?.date, initial: true) {

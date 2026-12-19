@@ -41,6 +41,9 @@ struct MangaDetailView: View {
     private let tracking = MangaTracking.shared
     private let downloads = MangaDownloads.shared
 
+    private var isComic: Bool { Comics.shared.isComic(manga) }
+    private var currentLabel: String { isComic ? "Comic" : "Manga" }
+
     private var current: MangaSummary {
         // Offline, a saved title still has the details it was saved with.
         var d = detail.flatMap { $0.id == manga.id ? $0 : nil } ?? downloads.titles.first(where: { $0.manga.id == manga.id })?.manga ?? manga
@@ -97,12 +100,15 @@ struct MangaDetailView: View {
                     header
                     actions
                     synopsis
-                    HarborSegments("Show", selection: $tab, options: [(Tab.chapters, "Chapters"), (Tab.about, "About")])
-                        .padding(.horizontal, Spacing.page)
+                    if !isComic {
+                        HarborSegments("Show", selection: $tab, options: [(Tab.chapters, "Chapters"), (Tab.about, "About")])
+                            .padding(.horizontal, Spacing.page)
+                    }
                 }
                 switch tab {
                 case .chapters:
-                    MangaSourcesSection(model: sources, picked: picked?.serverId, pick: pick, addSources: { showExtensions = true }, title: current.title)
+                    if isComic { comicSource }
+                    else { MangaSourcesSection(model: sources, picked: picked?.serverId, pick: pick, addSources: { showExtensions = true }, title: current.title) }
                     if picked != nil { chapterList }
                 case .about:
                     MangaAboutSection(listing: listing, extras: extras, failed: extrasFailed)
@@ -138,7 +144,7 @@ struct MangaDetailView: View {
         .task(id: picked?.id) { await load(refresh: false) }
         .task(id: store.servers.map(\.id)) { await findSources() }
         .task(id: listing?.id) { await loadExtras() }
-        .sheet(isPresented: $showExtensions) { MangaExtensionsSheet().presentationBackground(Color.canvas) }
+        .sheet(isPresented: $showExtensions) { MangaExtensionsSheet(kinds: [.manga, .comics]).presentationBackground(Color.canvas) }
         .fullScreenCover(item: $reading) { MangaReaderView(request: $0) }
         .sheet(item: $editing) { e in AniListEditor(entry: e) { matching = true } }
         .sheet(isPresented: $matching) { AniListMatchSheet(manga: current) }
@@ -164,6 +170,8 @@ struct MangaDetailView: View {
 
     /// Asks every source for this title and, unless one is open already, opens the best of them.
     private func findSources(refresh: Bool = false) async {
+        // AniList has no comics, and no two libraries name one alike: it is read where it was found.
+        if isComic, start != nil { return }
         if listing == nil, let start { listing = await tracking.listing(for: start) }
         guard !Task.isCancelled else { return }
         let subject = listing ?? AniListEntry(id: 0, kind: .manga, title: current.title, altTitles: current.altTitles ?? [])
@@ -203,7 +211,7 @@ struct MangaDetailView: View {
     private func pick(_ m: MangaSummary) {
         guard m.id != picked?.id else { return }
         Haptics.select()
-        store.activeServerId = m.serverId
+        if store.mangaSources.contains(where: { $0.id == m.serverId }) { store.activeServerId = m.serverId }
         show(m)
     }
 
@@ -236,6 +244,19 @@ struct MangaDetailView: View {
         if AniListStore.shared.isConnected || MALStore.shared.isConnected { await tracking.link(current) }
     }
 
+    /// Where a comic is read from, and the way to look for it elsewhere.
+    private var comicSource: some View {
+        HStack(spacing: 10) {
+            Text("From \(store.server(manga.serverId)?.name ?? "a source that isn't added any more")")
+                .font(Studio.on ? .studio(Studio.metaSize) : .footnote).foregroundStyle(Color.inkMuted)
+            Spacer(minLength: 0)
+            if store.comicSources.count > 1 {
+                NavigationLink(value: MangaNameRoute(title: current.title, isComic: true)) { Text("Other sources") }.readingSmallButton()
+            }
+        }
+        .padding(.horizontal, Spacing.page)
+    }
+
     // MARK: Studio
 
     @ViewBuilder private var studioTop: some View {
@@ -247,11 +268,11 @@ struct MangaDetailView: View {
         }
         .tvMangaFailure()
         if let text = current.description { ReadingSynopsis(text: text) }
-        StudioTabs(options: [(Tab.chapters, "Chapters"), (Tab.about, "Details")], selection: $tab)
+        if !isComic { StudioTabs(options: [(Tab.chapters, "Chapters"), (Tab.about, "Details")], selection: $tab) }
     }
 
     private var panelLines: [String] {
-        var facts = [current.year.map(String.init) ?? "", "Manga"].filter { !$0.isEmpty }
+        var facts = [current.year.map(String.init) ?? "", currentLabel].filter { !$0.isEmpty }
         if let s = current.status, !s.isEmpty, s != "unknown" { facts.append(s.replacingOccurrences(of: "_", with: " ").localizedCapitalized) }
         if !chapters.isEmpty { facts.append("\(chapters.count) \(chapters.count == 1 ? "chapter" : "chapters")") }
         return [current.author, facts.joined(separator: ", "), current.genres.flatMap { $0.isEmpty ? nil : $0.prefix(4).joined(separator: ", ") }]
@@ -324,10 +345,11 @@ struct MangaDetailView: View {
     /// Dark pills: the place on AniList, the anime, the TV.
     @ViewBuilder private var pills: some View {
         let tv = resumeTarget.flatMap { $0.chapter.externalURL == nil && TVMangaLink.shared.tvName != nil ? $0.chapter : nil }
-        if AniListStore.shared.isConnected || adaptation != nil || tv != nil {
+        let onList = AniListStore.shared.isConnected && !isComic
+        if onList || adaptation != nil || tv != nil {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    if AniListStore.shared.isConnected {
+                    if onList {
                         let mine = tracking.entry(for: manga.id) ?? listing.flatMap { AniListLibrary.shared.entry($0.id, .manga) }
                         Button { Haptics.tap(); openList(mine) } label: {
                             ReadingPillLabel(symbol: mine?.status?.symbol ?? "plus", title: mine.map { "AniList, " + $0.progressText } ?? "Add to AniList")
@@ -395,7 +417,7 @@ struct MangaDetailView: View {
     private var actions: some View {
         readButton
         HStack(spacing: 10) {
-            if AniListStore.shared.isConnected {
+            if AniListStore.shared.isConnected, !isComic {
                 let mine = tracking.entry(for: manga.id) ?? listing.flatMap { AniListLibrary.shared.entry($0.id, .manga) }
                 ActionTile(symbol: mine?.status?.symbol ?? "plus.circle", title: mine.map { "AniList · " + $0.progressText } ?? "Add to AniList", active: mine?.status != nil) {
                     if let mine { editing = mine }
@@ -522,6 +544,7 @@ struct MangaDetailView: View {
                                                   : "Nothing here in \(here). Other languages are in the menu below."),
                                actionTitle: "Try again") { Task { isLoading = true; await load(refresh: true) } }
                     .padding(.top, 10)
+                if let error { SiteCheckRows(message: error) { Task { isLoading = true; await load(refresh: true) } } }
                 if !languages.isEmpty { languageMenu.frame(maxWidth: .infinity) }
             }
         } else {

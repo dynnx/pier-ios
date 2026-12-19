@@ -54,12 +54,15 @@ struct LiveOnDemandView: View {
         }
         .harborBackground()
         .task(id: source?.id) { if let source { await store.load(source) } }
-        .refreshable { if let source { await store.load(source, force: true) } }
         .task(id: query) {
             if !search.isEmpty { try? await Task.sleep(for: .milliseconds(200)) }
             guard !Task.isCancelled else { return }
             await model.update(library ?? LiveVodLibrary(), query: search)
         }
+    }
+
+    private func refresh() async {
+        if let source { await store.load(source, force: true) }
     }
 
     private var sourcePicker: some View {
@@ -80,6 +83,8 @@ struct LiveOnDemandView: View {
         }
         .scrollDismissesKeyboard(.immediately)
         .liveHeaderCollapse(isCollapsed)
+        // Before the inset: put around it, the row of categories gets a pull to refresh of its own.
+        .refreshable { await refresh() }
         .safeAreaInset(edge: .top, spacing: 0) {
             if source != nil { studioTools }
         }
@@ -207,6 +212,7 @@ struct LiveOnDemandView: View {
             .padding(.horizontal, Spacing.page)
             .padding(.vertical, 12)
         }
+        .refreshable { await refresh() }
         .navigationTitle("On demand")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $search, prompt: "Search films and series")

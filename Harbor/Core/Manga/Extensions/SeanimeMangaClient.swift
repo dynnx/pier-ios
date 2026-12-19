@@ -21,7 +21,7 @@ actor SeanimeMangaClient: MangaSourceClient {
         if script?.isStuck == true { throw MangaScriptError(message: "\(name) stopped responding. Close Pier and open it again, or remove the extension.") }
         guard let running = script else { throw MangaScriptError(message: "\(name) couldn't start.") }
         do {
-            let data = try await running.call(method, args)
+            let data = try await SiteCheckList.watch(name, isNothing: { $0.count < 5 }) { try await running.call(method, args) }
             do { return try JSONDecoder().decode(T.self, from: data) } catch {
                 throw MangaScriptError(message: "\(name) answered with something Pier can't read.")
             }
@@ -95,7 +95,7 @@ actor SeanimeMangaClient: MangaSourceClient {
 
     func detail(for manga: MangaSummary) async throws -> MangaSummary? {
         var m = found[manga.id] ?? manga
-        let link = await MangaTracking.shared.links[manga.id]?.anilistId
+        let link = await MangaTracking.shared.anilistId(manga.id)
         var entry: AniListEntry?
         if let link { entry = try? await AniListStore.shared.media(link, .manga) }
         else if !m.title.isEmpty { entry = try? await AniListStore.shared.search(m.title, .manga).first { $0.matches(title: m.title) } }

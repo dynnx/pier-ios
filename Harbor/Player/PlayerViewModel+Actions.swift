@@ -349,11 +349,11 @@ extension PlayerViewModel {
         showControls()
     }
 
-    func showToast(_ text: String) {
+    func showToast(_ text: String, for seconds: Double = 1.8) {
         toast = text
         toastTask?.cancel()
         toastTask = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(1800))
+            try? await Task.sleep(for: .seconds(seconds))
             guard !Task.isCancelled else { return }
             self?.toast = nil
         }

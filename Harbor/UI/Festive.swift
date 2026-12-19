@@ -57,9 +57,11 @@ final class FestiveStore: @unchecked Sendable {
 
 // MARK: - Snow
 
-/// Gentle snow over the whole app. It never takes a touch, and stops for Reduce Motion.
+/// Gentle snow. It never takes a touch, and stops for Reduce Motion. In the classic look it falls over the whole app; in Studio
+/// only on the page's background and the big picture on Home, so no flake crosses a poster or a word.
 struct SnowfallView: View {
     var count = 48
+    var fillsScreen = true
     @ReducedMotion private var reduceMotion
     @Environment(\.scenePhase) private var phase
 
@@ -81,7 +83,7 @@ struct SnowfallView: View {
                 }
             }
             .allowsHitTesting(false)
-            .ignoresSafeArea()
+            .ignoresSafeArea(edges: fillsScreen ? .all : [])
             .accessibilityHidden(true)
         }
     }

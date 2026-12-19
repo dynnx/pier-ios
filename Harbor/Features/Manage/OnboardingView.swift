@@ -177,7 +177,7 @@ struct OnboardingView: View {
     private var debrid: some View {
         pageScroll {
             heading("Step 4 · Debrid", "Link a debrid service",
-                    "A debrid service keeps popular files ready on fast servers, so torrent streams start at once. It's a paid account you get yourself. Skip this if you don't have one.")
+                    "A debrid service keeps popular files ready on fast servers, so torrent streams start at once. It's a paid account you get yourself. Without one, this device plays torrents itself.")
             VStack(alignment: .leading, spacing: 10) {
                 if DebridStore.shared.hasLinked {
                     ForEach(DebridStore.shared.linked) { StatusLine(kind: .success, text: "\($0.name) is linked.") }

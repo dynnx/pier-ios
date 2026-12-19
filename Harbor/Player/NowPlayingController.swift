@@ -93,7 +93,7 @@ final class NowPlayingController {
         MPNowPlayingInfoCenter.default().playbackState = .stopped
     }
 
-    nonisolated private static let sessionQueue = DispatchQueue(label: "harbor.player.audio-session")
+    nonisolated static let sessionQueue = DispatchQueue(label: "harbor.player.audio-session")
     nonisolated private static let sessionLock = NSLock()
     nonisolated(unsafe) private static var sessionUsers = 0
 

@@ -470,7 +470,7 @@ struct DiscoveryQueueTile: View {
         NavigationLink {
             DiscoveryQueueView()
         } label: {
-            if Studio.on { DiscoverTile(title: "Discovery Queue", symbol: "rectangle.stack") } else { PlaceLabel(title: "Discovery Queue", symbol: "rectangle.stack") }
+            if Studio.on { DiscoverTile(title: "Discovery Queue") } else { PlaceLabel(title: "Discovery Queue", symbol: "rectangle.stack") }
         }
         .buttonStyle(.pressScale)
     }
@@ -505,6 +505,6 @@ struct SurpriseMeTile: View {
 
     @ViewBuilder private var tile: some View {
         let title = failed ? "None found. Try again" : "Surprise Me"
-        if Studio.on { DiscoverTile(title: title, symbol: "dice") } else { PlaceLabel(title: title, symbol: "dice") }
+        if Studio.on { DiscoverTile(title: title) } else { PlaceLabel(title: title, symbol: "dice") }
     }
 }

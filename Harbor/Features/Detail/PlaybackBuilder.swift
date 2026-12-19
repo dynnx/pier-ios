@@ -13,10 +13,12 @@ enum StreamResolveError: LocalizedError {
     case external(URL)
     case unplayable
 
+    static let needsTorrents = "These sources are torrents. Turn on “Play torrents on this \(CastHere.name)” in Settings, or link a debrid service or a streaming server."
+
     var errorDescription: String? {
         switch self {
         case .needsStreamingServer:
-            "This is a torrent-only stream. Link a debrid service in Settings → Debrid, or pick a direct stream."
+            "This is a torrent. Turn on “Play torrents on this \(CastHere.name)” in Settings, link a debrid service or a streaming server, or pick another stream."
         case .external: "This stream opens outside Pier."
         case .unplayable: "This stream has no playable address."
         }
@@ -65,10 +67,13 @@ enum PlaybackBuilder {
     }
 
     static func rank(_ streams: [AddonStream], meta: MetaItem, video: Video?) async -> RankedStreams {
-        let ctx = context(meta: meta, video: video)
+        var ctx = context(meta: meta, video: video)
+        let youTubeID = YouTubeVideo.id(inAddonID: streamTarget(meta: meta, video: video).id) ?? YouTubeVideo.id(inAddonID: meta.id)
+        ctx.isExactVideo = youTubeID != nil
         let prefs = StreamPreferences.from(AppSettings.shared)
-        StreamEngine.torrentsPlayable = DebridStore.shared.hasLinked || AppSettings.shared.streamingServerBase != nil
-        return await Task.detached(priority: .userInitiated) {
+        StreamEngine.torrentsPlayable = canPlayTorrents
+        let streams = YouTubeVideo.tidy(streams, videoID: youTubeID)
+        return await Task.detached(priority: .userInitiated) { [ctx] in
             StreamEngine.rank(streams, context: ctx, preferences: prefs)
         }.value
     }
@@ -94,17 +99,39 @@ enum PlaybackBuilder {
     }
 
     static func canPlay(_ stream: AddonStream) -> Bool {
-        stream.url != nil
-            || (stream.infoHash != nil && (DebridStore.shared.hasLinked || AppSettings.shared.streamingServerBase != nil))
+        stream.url != nil || stream.ytId != nil || (stream.infoHash != nil && canPlayTorrents)
+    }
+
+    private static var canPlayTorrents: Bool {
+        DebridStore.shared.hasLinked || AppSettings.shared.streamingServerBase != nil || TorrentEngine.shared.canPlay
+    }
+
+    /// Worth a tap. Torrents count on mobile data, too: the answer then says that they wait for Wi-Fi.
+    static func canTry(_ stream: AddonStream) -> Bool {
+        canPlay(stream) || (stream.infoHash != nil && TorrentEngine.isOn)
+    }
+
+    enum TorrentWay { case debrid, server, own }
+
+    /// Who plays a torrent, in order. What debrid doesn't have only goes to the device's own engine when somebody
+    /// picked that stream: for a pick of the app, the next source is quicker.
+    nonisolated static func ways(debrid: Bool, server: Bool, own: Bool, byHand: Bool) -> [TorrentWay] {
+        var ways: [TorrentWay] = debrid ? [.debrid] : []
+        if server { ways.append(.server) } else if own, byHand || !debrid { ways.append(.own) }
+        return ways
     }
 
     // MARK: Resolving
 
     private struct CreateResponse: Decodable { let guessedFileIdx: Int? }
 
-    static func resolve(_ stream: AddonStream, video: Video? = nil) async throws -> (url: URL, headers: [String: String]) {
+    /// `byHand`: somebody chose this very stream.
+    static func resolve(_ stream: AddonStream, video: Video? = nil,
+                        byHand: Bool = false) async throws -> (url: URL, headers: [String: String]) {
         let headers = stream.behaviorHints?.requestHeaders ?? [:]
-        if let s = stream.url {
+        // An addon's "download it on debrid" link only plays a notice, so the linked services are asked themselves.
+        let onlyNotice = stream.infoHash != nil && DebridStore.shared.hasLinked && StreamEngine.hasUncachedMarker(stream)
+        if let s = stream.url, !onlyNotice {
             if let u = URL(string: s) ?? s.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed).flatMap(URL.init(string:)) {
                 return (u, headers)
             }
@@ -112,7 +139,8 @@ enum PlaybackBuilder {
         }
         if let hash = stream.infoHash?.lowercased() {
             let base = AppSettings.shared.streamingServerBase
-            if DebridStore.shared.hasLinked {
+            let order = Self.ways(debrid: DebridStore.shared.hasLinked, server: base != nil, own: TorrentEngine.isOn, byHand: byHand)
+            if order.contains(.debrid) {
                 let hint = DebridFileHint(fileIdx: stream.fileIdx, fileName: stream.behaviorHints?.filename,
                                           season: video?.season, episode: video?.episode)
                 do {
@@ -122,9 +150,16 @@ enum PlaybackBuilder {
                 } catch is CancellationError {
                     throw CancellationError()
                 } catch {
-                    // A streaming server can still play what debrid doesn't have.
-                    if base == nil { throw error }
+                    // A streaming server or the device itself can still play what debrid doesn't have.
+                    if order.count == 1 { throw error }
+                    if order.contains(.own), !TorrentEngine.isAllowed { 
+                        let missing = DebridStore.shared.linked.count > 1 ? "Your debrid services don't have this one." : "Your debrid service doesn't have this one."
+                        throw TorrentEngine.Problem.needsConsent(because: error as? DebridError == .notCached ? missing : error.localizedDescription)
+                    }
                 }
+            }
+            if order.contains(.own) {
+                return (try await TorrentEngine.shared.open(stream, hash: hash, video: video), [:])
             }
             guard let base else { throw StreamResolveError.needsStreamingServer }
             let trackers = (stream.sources ?? []).filter { $0.hasPrefix("tracker:") }
@@ -146,7 +181,7 @@ enum PlaybackBuilder {
             guard let u = URL(string: s) else { throw StreamResolveError.unplayable }
             return (u, [:])
         }
-        if let yt = stream.ytId, let u = URL(string: "https://www.youtube.com/watch?v=\(yt)") { throw StreamResolveError.external(u) }
+        if let page = stream.ytId.flatMap(YouTubeVideo.page) { return (page, [:]) }
         if let e = stream.externalUrl, let u = URL(string: e) { throw StreamResolveError.external(u) }
         throw StreamResolveError.unplayable
     }
@@ -156,12 +191,12 @@ enum PlaybackBuilder {
     /// `automatic` marks a pick the app made itself (auto-select, next episode): if it fails to
     /// resolve, the next few ranked sources are tried before giving up.
     static func request(meta: MetaItem, video: Video?, pick first: ScoredStream, ranked: RankedStreams,
-                        subtitles: [SubtitleTrack], automatic: Bool = false,
+                        subtitles: [SubtitleTrack], automatic: Bool = false, byHand: Bool = false,
                         startOver: Bool = false, from search: StreamPickerModel? = nil) async throws -> PlaybackRequest {
         var pick = first
         var resolvedPick: (url: URL, headers: [String: String])?
         do {
-            resolvedPick = try await resolve(pick.stream, video: video)
+            resolvedPick = try await resolve(pick.stream, video: video, byHand: byHand)
         } catch let failure {
             if failure is CancellationError { throw failure }
             if case StreamResolveError.external = failure { throw failure }
@@ -188,8 +223,8 @@ enum PlaybackBuilder {
         let current = pick.id
         func alternates(_ ranked: RankedStreams) -> [PlaybackSource] {
             ranked.all.filter { canPlay($0.stream) }.prefix(40).map { s in
-                PlaybackSource(id: s.id, title: s.headline, detail: s.detailLine, isCurrent: s.id == current) {
-                    try await resolve(s.stream, video: video)
+                PlaybackSource(id: s.id, title: s.headline, detail: s.detailLine, isCurrent: s.id == current) { byHand in
+                    try await resolve(s.stream, video: video, byHand: byHand)
                 }
             }
         }

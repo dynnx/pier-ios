@@ -23,7 +23,7 @@ struct MangaReaderSettingsSheet: View {
                 } header: {
                     SettingsHeader("Layout for this title")
                 } footer: {
-                    Text(store.layout(for: model.manga.id) == nil ? "Auto scrolls webtoons and turns pages for manga. Now: \(model.mode.title.lowercased())." : "Remembered for this title.")
+                    Text(store.layout(for: model.manga.id) == nil ? (model.isComic ? "Auto turns pages for comics." : "Auto scrolls webtoons and turns pages for manga.") + " Now: \(model.mode.title.lowercased())." : "Remembered for this title.")
                 }
                 if Studio.on {
                     Section {
@@ -65,11 +65,13 @@ struct MangaReaderSettingsSheet: View {
                             Slider(value: $store.prefs.scrollSpeed, in: 20...260).frame(maxWidth: 160).accessibilityLabel("Auto-scroll speed")
                         }
                     } else {
-                        Toggle("Read right to left", isOn: $store.prefs.rtl)
+                        if model.isComic {
+                            Toggle("Read right to left", isOn: Binding(get: { model.isRTL }, set: { Comics.shared.setRightToLeft($0, for: model.manga.id) }))
+                        } else { Toggle("Read right to left", isOn: $store.prefs.rtl) }
                         Toggle("Two pages when sideways", isOn: $store.prefs.spreads)
                         if store.prefs.spreads {
                             Toggle("Cover on its own", isOn: $store.prefs.singleCover)
-                            Toggle("Wide pages on their own", isOn: $store.prefs.smartSpreads)
+                            if !model.isComic { Toggle("Wide pages on their own", isOn: $store.prefs.smartSpreads) }
                         }
                     }
                     Toggle("Go on to the next chapter", isOn: $store.prefs.autoNextChapter)
@@ -82,7 +84,7 @@ struct MangaReaderSettingsSheet: View {
                     Toggle("Keep screen awake", isOn: $store.prefs.keepAwake)
                     Toggle("Private reading", isOn: $model.isPrivate)
                 } footer: {
-                    Text("Private reading lasts until you close the reader. What you read isn't kept here or sent to AniList or MyAnimeList.")
+                    Text("Private reading lasts until you close the reader. What you read isn't kept here" + (model.isComic ? "." : " or sent to AniList or MyAnimeList."))
                 }
                 .readingRows()
             }
@@ -114,7 +116,7 @@ struct MangaReaderChaptersSheet: View {
         NavigationStack {
             ScrollViewReader { proxy in
                 List {
-                    if store.servers.count > 1, !showsMarks {
+                    if store.servers.count > 1, !model.isComic, !showsMarks {
                         Button { changeSource() } label: {
                             HStack {
                                 Label("Source", systemImage: "books.vertical").foregroundStyle(Color.ink)

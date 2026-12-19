@@ -381,6 +381,8 @@ extension AppSettings {
     /// Restores every preference to its first-launch value. Onboarding state is left alone.
     func resetToDefaults() {
         let language = Locale.current.language.languageCode?.identifier ?? "en"
+        Anime4K.reset()
+        TorrentEngine.reset()
         accent = .amber; amoledBlack = false; showRatingsOnPosters = true; classicLibrary = false; studioCardLabels = false
         tmdbKey = ""; hideAdult = true
         streamingServerURL = ""; qualityCap = .any; maxSizeGB = 0

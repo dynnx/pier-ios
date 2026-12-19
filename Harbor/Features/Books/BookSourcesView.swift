@@ -9,7 +9,8 @@ struct BookSourcesView: View {
             FreeLibrarySection(showsAdded: true)
             Section {
                 if !libraries.isBlocked {
-                    NavigationLink { MangaExtensionsView() } label: { Text("Extensions") }
+                    NavigationLink { CommunityAddonsView(kinds: [.books], stremio: false) } label: { Text("Community addons") }
+                    NavigationLink { MangaExtensionsView(kinds: [.books]) } label: { Text("Extensions") }
                 }
                 NavigationLink { OwnServersView() } label: { Text("Your servers") }
             } header: {

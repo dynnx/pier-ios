@@ -493,16 +493,58 @@ enum LinkSyncTable {
             })
         }, rows: { carry in
             let layout = rails.layout
-            return CloudLayout.Shared(order: layout.order, hidden: layout.hidden, names: layout.names, ranked: layout.ranked, plain: layout.plain, shown: carry.shown)
+            return CloudLayout.Shared(order: layout.order, hidden: layout.hidden, names: layout.names, ranked: layout.ranked, plain: layout.plain,
+                                      shown: carry.shown.filter { !$0.hasPrefix(HomeRailsStore.listPrefix) } + rails.listRows.map { HomeRailsStore.listPrefix + $0 })
         }, apply: { rows in
             let layout = HomeRailsStore.Layout(order: rows.order, hidden: rows.hidden, names: rows.names, ranked: rows.ranked, plain: rows.plain)
             if layout != rails.layout { rails.layout = layout }
+            let came = rows.shown.filter { $0.hasPrefix(HomeRailsStore.listPrefix) }.map { String($0.dropFirst(HomeRailsStore.listPrefix.count)) }
+            let lists = rails.listRows.filter(came.contains) + came.filter { !rails.listRows.contains($0) }
+            if lists != rails.listRows { rails.listRows = lists }
         }, carry: {
             ProfileSpace.current.defaults.data(forKey: carryKey).flatMap { try? JSONDecoder().decode(CloudLayout.Carry.self, from: $0) } ?? CloudLayout.Carry()
         }, keep: { carry in
             if let data = try? JSONEncoder().encode(carry) { ProfileSpace.current.defaults.set(data, forKey: carryKey) }
         }))
+        all += homeLines
         return all
+    }
+
+    /// What fills the banner, rows from a link, and a Home made of tiles. They travel sealed, like the rest of Home, and keep
+    /// their values in the book, so one that came in before this app knew it is still handed over.
+    static var homeLines: [LinkLine] {
+        var rails: HomeRailsStore { .shared }
+        func value(_ key: String, _ read: @escaping () -> LinkValue?, _ write: @escaping (LinkValue) -> Void) -> LinkLine {
+            LinkLine(key: key, read: { read().map { [key: $0] } ?? [:] }, write: { if let v = $0[key] { write(v) } })
+        }
+        let family = "key|home|source|"
+        return [
+            value("key|home|banner", { rails.bannerRow.map(LinkValue.string) }, { v in
+                if v.isNull { rails.bannerRow = nil } else if let row = v.text(300), !row.contains("://") { rails.bannerRow = row }
+            }),
+            value("key|home|feed", { rails.feed == .trending ? nil : .string(rails.feed.rawValue) }, { v in
+                if v.isNull { rails.feed = .trending } else if let feed = v.string.flatMap(HomeRailsStore.Feed.init) { rails.feed = feed }
+            }),
+            LinkLine(key: family, read: {
+                Dictionary(rails.sources.map { (family + $0.id, $0.value) }) { a, _ in a }
+            }, write: { changes in
+                var next = rails.sources
+                for key in changes.keys.sorted() {
+                    guard let v = changes[key] else { continue }
+                    let id = String(key.dropFirst(family.count)), at = next.firstIndex { $0.id == id }
+                    if v.isNull { if let at { next.remove(at: at) } }
+                    else if let source = HomeSource(v), source.id == id { if let at { next[at] = source } else { next.append(source) } }
+                }
+                if next != rails.sources { rails.sources = next }
+            }),
+            value("key|home|tiles", { rails.tiles.isEmpty ? nil : HomeTiles.value(rails.tiles) }, { v in
+                let tiles = HomeTiles.read(v)
+                if v.isNull || v.array != nil, tiles != rails.tiles { rails.tiles = tiles }
+            }),
+            value("key|home|tilesOn", { rails.tilesOn ? .bool(true) : nil }, { v in
+                if v.isNull || v.bool != nil { rails.tilesOn = v.bool ?? false }
+            }),
+        ]
     }
 
     private static func webAddress(_ value: LinkValue?) -> String? {

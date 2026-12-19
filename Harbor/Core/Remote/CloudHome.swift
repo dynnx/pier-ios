@@ -15,6 +15,10 @@ final class PhoneCloudHome: CloudHome {
     /// The first profile holds what the phone had before there were profiles.
     let firstCanBeKid = false
     let isSettling = false
+    var asksWho: Bool {
+        get { store.asksAtLaunch }
+        set { store.asksAtLaunch = newValue }
+    }
     var activeID: String { store.activeID }
     var profiles: [CloudProfile] {
         store.profiles.map { CloudProfile(id: $0.id, name: $0.name, color: abs($0.colorIndex) % CloudProfile.colors.count, avatar: $0.avatar, age: $0.kid?.age) }
@@ -50,6 +54,8 @@ final class PhoneCloudHome: CloudHome {
         guard store.kid == nil else { return nil }
         return LinkCenter.shared.openSealedForCloud()
     }
+    /// Nobody can tell which titles are adult, so with the adult filter locked the manga stays apart.
+    func openLibrary() -> (any LibraryShelf)? { store.kid == nil && !ParentalStore.shared.locksAdult ? MangaShelf.shared : nil }
     func closeSealed(news: Bool) { LinkCenter.shared.closeForCloud(news: news) }
 }
 

@@ -11,6 +11,10 @@ final class BookReaderModel {
     private(set) var fraction = 0.0
     private(set) var isLoading = true
     private(set) var error: String?
+    /// Reads the book aloud, also when the phone is locked.
+    let narrator = BookNarrator()
+    /// The page moves along with the voice until somebody scrolls away from it.
+    private(set) var isFollowing = true
     @ObservationIgnored let web: WKWebView
     @ObservationIgnored var tappedPage: () -> Void = {}
 
@@ -25,6 +29,10 @@ final class BookReaderModel {
     @ObservationIgnored private var reported: BookPlace?
     @ObservationIgnored private var lastLink = Date.distantPast
     @ObservationIgnored private var startKey: String?
+    /// The part the web view has, which stays behind while the app is in the background.
+    @ObservationIgnored private var loaded: Int?
+    /// The reader went somewhere else in the book: the voice goes on from what is shown there.
+    @ObservationIgnored private var voiceFollows = false
     private let store = BookStore.shared
 
     /// `chapter` opens a novel at that chapter instead of where the reader was.
@@ -41,6 +49,8 @@ final class BookReaderModel {
         source.page = { [weak self] in await self?.document($0) }
         gate.tapped = { [weak self] in self?.follow($0) }
         gate.loaded = { [weak self] in self?.pageLoaded() }
+        narrator.load = { [weak self] in try await self?.spoken($0) }
+        narrator.said = { [weak self] in self?.voiceMoved($0, $1, $2) }
         watching = [
             web.scrollView.observe(\.contentOffset) { [weak self] _, _ in MainActor.assumeIsolated { self?.scrolled() } },
             web.scrollView.observe(\.contentSize) { [weak self] _, _ in MainActor.assumeIsolated { self?.putBack() } },
@@ -110,11 +120,17 @@ final class BookReaderModel {
     }
 
     func show(_ n: Int, anchor: String? = nil, fraction: Double = 0) {
+        if narrator.isActive, n != part || anchor != nil { voiceFollows = true }
+        open(n, anchor: anchor, fraction: fraction)
+    }
+
+    private func open(_ n: Int, anchor: String? = nil, fraction: Double = 0) {
         guard n >= 0, n < parts else { return }
         part = n
         self.fraction = fraction
         restoring = anchor == nil ? fraction : nil
         isLoading = true; error = nil
+        loaded = n
         web.load(URLRequest(url: BookPaper.part(n, anchor: anchor)))
         save()
     }
@@ -145,6 +161,14 @@ final class BookReaderModel {
     private func pageLoaded() {
         isLoading = false
         putBack()
+        if voiceFollows {
+            voiceFollows = false
+            Task {
+                try? await Task.sleep(for: .milliseconds(300))
+                let playing = narrator.isPlaying
+                if narrator.isActive { narrator.start(book, part: part, offset: await firstShown() ?? 0, playing: playing) }
+            }
+        } else if narrator.isActive, narrator.part == part, let line = narrator.line { Task { await mark(line) } }
         settled?.cancel()
         settled = Task {
             try? await Task.sleep(for: .seconds(2))
@@ -166,13 +190,83 @@ final class BookReaderModel {
 
     private func scrolled() {
         guard !isLoading, web.scrollView.bounds.height > 0 else { return }
-        if web.scrollView.isDragging { restoring = nil }
+        if web.scrollView.isDragging { restoring = nil; if narrator.isActive { isFollowing = false } }
         guard restoring == nil else { return }
         let r = range
         let now = r.length <= 1 ? 1 : min(1, max(0, Double((web.scrollView.contentOffset.y - r.top) / r.length)))
         guard abs(now - fraction) > 0.002 else { return }
         fraction = now
         save()
+    }
+
+    // MARK: Reading aloud
+
+    /// Starts with the first sentence on the screen.
+    func readAloud() {
+        guard !narrator.isActive else { narrator.toggle(); return }
+        Haptics.tap()
+        isFollowing = true
+        let part = part
+        Task { narrator.start(book, part: part, offset: await firstShown() ?? 0) }
+    }
+
+    func stopReading() {
+        narrator.stop()
+        voiceFollows = false
+        Task { _ = try? await web.callAsyncJavaScript(ReadAloudPage.clear, contentWorld: .defaultClient) }
+    }
+
+    private func spoken(_ n: Int) async throws -> SpokenPage? {
+        guard let text, n < text.parts else { return nil }
+        return try await Task.detached {
+            let body = try await text.body(n)
+            return ReadAloudText.page(BookPaper.heading(body.title) + body.html)
+        }.value
+    }
+
+    private func voiceMoved(_ n: Int, _ line: SpokenLine, _ page: SpokenPage) {
+        narrator.setChapter(text?.entry(at: n)?.title)
+        guard UIApplication.shared.applicationState != .background else {
+            // The web view sleeps with the screen; only the place is kept, and the page follows when the app is back.
+            part = n
+            fraction = Double(line.start) / Double(max(1, page.length))
+            isFollowing = true
+            save()
+            return
+        }
+        guard !voiceFollows else { return }
+        if n != part || loaded != n { open(n, fraction: Double(line.start) / Double(max(1, page.length))) } else if !isLoading { Task { await mark(line) } }
+    }
+
+    /// Colours the sentence, and brings it into view when the page follows the voice.
+    private func mark(_ line: SpokenLine) async {
+        guard let spot = (try? await web.callAsyncJavaScript(ReadAloudPage.show, arguments: ["start": line.start, "end": line.end], contentWorld: .defaultClient)) as? [Double],
+              spot.count == 2, narrator.isActive, loaded == narrator.part else { return }
+        let s = web.scrollView, height = s.bounds.height
+        guard height > 0, !s.isDragging, !s.isDecelerating else { return }
+        let shown = (s.contentOffset.y + web.safeAreaInsets.top + 56)...(s.contentOffset.y + height - web.safeAreaInsets.bottom - 150)
+        let isShown = shown.contains(spot[0]) && (shown.contains(spot[1]) || spot[1] - spot[0] > height / 2)
+        if isShown { isFollowing = true }
+        guard isFollowing, !isShown else { return }
+        restoring = nil
+        let r = range
+        s.setContentOffset(CGPoint(x: s.contentOffset.x, y: min(max(r.top, spot[0] - height * 0.28), r.top + max(0, r.length))), animated: !UIAccessibility.isReduceMotionEnabled)
+    }
+
+    func backToVoice() {
+        isFollowing = true
+        if narrator.part != part || loaded != narrator.part { open(narrator.part, fraction: 0) } else if let line = narrator.line { Task { await mark(line) } }
+    }
+
+    /// The app is on the screen again after the voice went on without it.
+    func cameBack() {
+        guard narrator.isActive, let line = narrator.line else { return }
+        if loaded != narrator.part { open(narrator.part, fraction: fraction) } else { Task { await mark(line) } }
+    }
+
+    private func firstShown() async -> Int? {
+        let from = web.scrollView.contentOffset.y + (fraction > 0.001 ? web.safeAreaInsets.top + 52 : 0)
+        return (try? await web.callAsyncJavaScript(ReadAloudPage.first, arguments: ["from": from], contentWorld: .defaultClient)) as? Int
     }
 
     // MARK: The place
